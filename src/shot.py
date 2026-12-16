@@ -6,7 +6,7 @@ with sync_playwright() as p:
     b=p.chromium.launch(executable_path='/usr/bin/google-chrome',args=['--no-sandbox'])
     pg=b.new_page(viewport={'width':390,'height':760},device_scale_factor=2,has_touch=True)
     errs=[]; pg.on('pageerror',lambda e:errs.append(str(e))); pg.on('console',lambda m: errs.append(m.text) if m.type=='error' else None)
-    pg.goto('file:///home/claude/barbarossa/index.html'); pg.wait_for_timeout(300)
+    pg.goto('file:///home/claude/barbarossa/index.html'); pg.wait_for_timeout(300); print('title:',pg.inner_text('#sheet h2'),'|',pg.inner_text('#date'))
     tapT(pg,'Suwalki'); pg.screenshot(path='/home/claude/barbarossa/src/s1_select.png')
     tapT(pg,'Grodno'); tapT(pg,'Siedlce'); tapT(pg,'Brest'); tapT(pg,'Warsaw'); 
     pg.click('.st[data-k="G_inf"][data-d="-1"]'); tapT(pg,'Bialystok'); pg.screenshot(path='/home/claude/barbarossa/src/s2_queued.png')

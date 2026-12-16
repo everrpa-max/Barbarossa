@@ -1,7 +1,8 @@
 import fs from 'fs'; import {SETUP} from './setup.mjs';
 const here=new URL('.',import.meta.url).pathname;
 const m=JSON.parse(fs.readFileSync(here+'map.json'));
-const T=m.terr.map(t=>({n:t.name,o:t.owner,f:t.flags,xy:t.xy,d:t.mp.map(poly=>poly.map(r=>'M'+r.map(p=>p.join(',')).join('L')+'Z').join('')).join(''),u:SETUP[t.name]||null}));
+const RIVER=['Riga','Daugavpils','Polotsk','Vitebsk','Mogilev','Kiev','Cherkassy','Dnepropetrovsk','Zaporozhye'];
+const T=m.terr.map(t=>({n:t.name,o:t.owner,f:t.flags.concat(RIVER.includes(t.name)?['river']:[]),xy:t.xy,d:t.mp.map(poly=>poly.map(r=>'M'+r.map(p=>p.join(',')).join('L')+'Z').join('')).join(''),u:SETUP[t.name]||null}));
 const data={W:m.W,H:m.H,T,adj:m.adj,rivers:m.rivers};
 const html=`<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
@@ -66,7 +67,9 @@ svg{width:100%;height:100%;display:block;touch-action:none;user-select:none;-web
 .btns button{flex:1;min-height:44px;border:1px solid #bbb;background:var(--paper);border-radius:10px;font-size:15px;padding:0 10px}
 .btns .pri{background:var(--ink);color:#fff;border-color:var(--ink);font-weight:700;flex:2}
 .log{margin:6px 0 10px;padding:0;list-style:none;font-size:14px} .log li{padding:7px 0 7px 12px;border-left:4px solid #bbb;margin-bottom:6px}
-.log .good{border-color:#2f6b3a}.log .bad{border-color:var(--atk)}.log .pocket{border-color:var(--hi)}
+.log .good{border-color:#2f6b3a}.log .bad{border-color:var(--atk)}.log .pocket{border-color:var(--hi)}.log .sov{border-color:var(--sov)}
+.log{max-height:46vh;overflow:auto}
+.link{border:0;background:none;color:#555;text-decoration:underline;font-size:13px;padding:6px 0}
 </style>
 <div id="modal" hidden><div id="card" role="dialog" aria-modal="true"></div></div>
 </div>

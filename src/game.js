@@ -9,12 +9,27 @@
     H_mob: { n: 'Hungarian mobile', a: 2, d: 2, m: 2, steps: 1, side: 'A', nat: 'H', k: 'a', armor: 1 },
     S_rifle: { n: 'Rifle', a: 1, d: 2, m: 1, steps: 1, side: 'S', nat: 'S', k: 'i' },
     S_mech: { n: 'Mechanized', a: 2, d: 2, m: 2, steps: 1, side: 'S', nat: 'S', k: 'a', armor: 1 },
+    S_fe: { n: 'Far East rifle', a: 2, d: 3, m: 1, steps: 2, side: 'S', nat: 'S', k: 'i', elite: 1 },
+    I_inf: { n: 'Italian infantry', a: 1, d: 2, m: 1, steps: 1, side: 'A', nat: 'I', k: 'i' },
   };
-  const ORDER = ['G_pz', 'G_inf', 'G_air', 'F_inf', 'R_inf', 'H_mob', 'S_mech', 'S_rifle'];
+  const ORDER = ['G_pz', 'G_inf', 'G_air', 'F_inf', 'R_inf', 'I_inf', 'H_mob', 'S_mech', 'S_fe', 'S_rifle'];
   const SETUP_MAP = { i: 'G_inf', a: 'G_pz', r: 'R_inf', f: 'F_inf', h: 'H_mob', air: 'G_air' };
   const LATE = ['Iasi', 'Galati', 'Hungary', 'Helsinki', 'Finnish Karelia', 'Kajaani']; // fronts that open on turn 2
   const FIN_OK = ['Helsinki', 'Finnish Karelia', 'Kajaani', 'Vyborg', 'Petrozavodsk', 'Medvezhyegorsk'];
   const SURRENDER = 0.67;
+  // historical arrivals until the production layer replaces the Axis side
+  const AX_REINF = { 2: [['G_inf', 2, 'Warsaw']], 3: [['G_inf', 1, 'Warsaw'], ['G_inf', 1, 'Lublin']], 4: [['G_inf', 1, 'East Prussia'], ['G_inf', 1, 'Lublin'], ['I_inf', 1, 'Iasi']], 7: [['G_pz', 1, 'Warsaw']] };
+  const SOV_RIFLE = { 1: 4, 2: 8, 3: 8, 4: 7, 5: 7, 6: 7, 7: 1, 8: 1, 9: 3, 10: 3, 11: 3, 12: 3, 13: 3, 14: 3 }; // new armies at about 1.5 pieces each
+  const sovArrivals = (turn) => { const out = []; const n = SOV_RIFLE[turn] === undefined ? 2 : SOV_RIFLE[turn]; for (let i = 0; i < n; i++) out.push('S_rifle'); if (turn >= 9 && turn <= 11) out.push('S_fe'); if (turn >= 8 && turn % 2 === 0) out.push('S_mech'); return out; };
+  const OBJ_W = { Moscow: 4, Leningrad: 3, Kiev: 2.5, Kharkov: 2, Rostov: 2, Smolensk: 1.5, Odessa: 1, Crimea: 1, Minsk: 1 };
+  const turnDate = (turn) => new Date(Date.UTC(1941, 5, 22 + 14 * (turn - 1)));
+  function weather(turn) {
+    const d = turnDate(turn), md = (d.getUTCMonth() + 1) * 100 + d.getUTCDate();
+    if ((md >= 1008 && md <= 1108) || (md >= 315 && md <= 430)) return 'mud';
+    if (md >= 1201 || md <= 228) return 'winter';
+    if (md >= 1109 && md <= 1130) return 'frost';
+    return 'clear';
+  }
   let rng = Math.random;
   const d6 = () => 1 + Math.floor(rng() * 6);
 
@@ -47,6 +62,7 @@
     if (!T.air && u.steps < T.steps) v -= 1;
     if (u.oos) v -= 1;
     if (T.side === 'S' && s.turn === 1) v -= 1; // surprise
+    if (mode === 'a' && T.side === 'A' && T.nat !== 'F' && weather(s.turn) === 'winter') v -= 1; // not equipped for the cold
     return Math.max(0, v);
   }
 
@@ -99,8 +115,8 @@
     }
     return out;
   }
-  function startBattle(s, target) {
-    return { target, att: s.battles[target], def: enemyUnits(s, target, 'A'), air: [], round: 0, over: false, result: null, attSide: 'A' };
+  function startBattle(s, target, D) {
+    return { target, att: s.battles[target], def: enemyUnits(s, target, 'A'), air: [], round: 0, over: false, result: null, attSide: 'A', river: !!D && info(D)[target].f.includes('river') };
   }
   function applyHits(units, hits) {
     let taken = 0;
@@ -114,7 +130,8 @@
   }
   function rollRound(s, b) {
     b.round++;
-    const roll = (us, mode) => us.filter((u) => u.steps > 0).map((u) => { const r = d6(), need = val(s, u, mode); return { type: u.type, r, need, hit: r <= need }; });
+    const bonus = b.river && b.round === 1 ? 1 : 0; // defenders behind a major river get +1 in the first round
+    const roll = (us, mode) => us.filter((u) => u.steps > 0).map((u) => { const r = d6(), need = val(s, u, mode) + (mode === 'd' && !TYPES[u.type].air ? bonus : 0); return { type: u.type, r, need, hit: r <= need }; });
     const aR = roll(b.att.concat(b.air.map((x) => x.u)), 'a'), dR = roll(b.def, 'd');
     const aHits = aR.filter((x) => x.hit).length, dHits = dR.filter((x) => x.hit).length;
     const dLost = applyHits(b.def, aHits), aLost = applyHits(b.att, dHits);
@@ -139,13 +156,14 @@
     delete s.battles[b.target];
     return b.result;
   }
-  function displace(s, n, u) { s.units[n].splice(s.units[n].indexOf(u), 1); s.lost[sideOf(u)]++; }
+  function displace(s, n, u) { s.units[n].splice(s.units[n].indexOf(u), 1); const side = sideOf(u), home = s._adj && s._adj(n).find((x) => s.ctrl[x] === side); if (TYPES[u.type].air && home) s.units[home].push(u); else s.lost[side]++; }
 
   function nextPhase(s) {
     if (s.phase === 'move1') s.phase = Object.keys(s.battles).length ? 'combat1' : 'soviet';
     else if (s.phase === 'combat1') {
       let any = false;
-      for (const n in s.units) for (const u of s.units[n]) { if (sideOf(u) !== 'A') continue; u.mp = u.exploit ? 1 : 0; any = any || !!u.exploit; }
+      const mud = weather(s.turn) === 'mud';
+      for (const n in s.units) for (const u of s.units[n]) { if (sideOf(u) !== 'A') continue; if (mud) delete u.exploit; u.mp = u.exploit ? 1 : 0; any = any || !!u.exploit; }
       s.phase = any ? 'move2' : 'soviet';
     } else if (s.phase === 'move2') s.phase = Object.keys(s.battles).length ? 'combat2' : 'soviet';
     else if (s.phase === 'combat2') s.phase = 'soviet';
@@ -171,6 +189,8 @@
   }
   function sovietPhase(s, D) {
     const log = [];
+    s._adj = (n) => nbrs(D, n);
+    for (const n in s.units) for (const u of s.units[n]) delete u.acted;
     const cnt = (comp) => comp.reduce((a, t) => a + s.units[t].filter((u) => sideOf(u) === 'S').length, 0);
     for (const comp of pockets(s, D, 'S')) {
       const name = comp.filter((t) => s.units[t].length).join(', ');
@@ -220,28 +240,138 @@
       const us = s.units[n].filter((u) => sideOf(u) === 'S');
       if (sup.has(n)) { us.forEach((u) => { delete u.oos; delete u.late; }); continue; }
       let gone = 0;
-      for (const u of us) { u.oos = true; if (u.late || rng() < SURRENDER) { s.units[n].splice(s.units[n].indexOf(u), 1); gone++; } else u.late = true; }
+      for (const u of us) { u.oos = true; if (u.late || rng() < (TYPES[u.type].elite ? SURRENDER / 2 : SURRENDER)) { s.units[n].splice(s.units[n].indexOf(u), 1); gone++; } else u.late = true; }
       if (gone) { s.lost.S += gone; s.lost.surr += gone; log.push({ k: 'good', text: gone + ' of ' + us.length + (us.length === 1 ? ' piece surrenders at ' : ' pieces surrender at ') + n + '.' }); }
       else if (us.length) log.push({ k: 'info', text: us.length + ' pieces hold out at ' + n + '.' });
     }
-    if (!log.length) log.push({ k: 'info', text: 'No Soviet forces are cut off. The Red Army holds its positions.' });
+    if (!log.length) log.push({ k: 'info', text: 'No Soviet forces are cut off.' });
+    sovietReinforce(s, D, log); sovietAttacks(s, D, log); sovietRedeploy(s, D, log);
+    delete s._adj;
     return log;
+  }
+
+  // ---- Soviet AI ----
+  function bfs(D, start, pass) { const d = { [start]: 0 }, q = [start]; while (q.length) { const t = q.shift(); for (const x of nbrs(D, t)) if (d[x] === undefined && (!pass || pass(x))) { d[x] = d[t] + 1; q.push(x); } } return d; }
+  function frontDist(s, D) { const d = {}, q = []; for (const n in s.ctrl) if (s.ctrl[n] === 'A') { d[n] = 0; q.push(n); } while (q.length) { const t = q.shift(); for (const x of nbrs(D, t)) if (d[x] === undefined) { d[x] = d[t] + 1; q.push(x); } } return d; }
+  const isObj = (D, n) => info(D)[n].f.includes('obj');
+  // new armies form one line back from the front, weighted toward the objectives still in Soviet hands
+  function sovietReinforce(s, D, log) {
+    const arr = sovArrivals(s.turn); if (!arr.length) return;
+    const sup = supplied(s, D, 'S'), fd = frontDist(s, D);
+    let cand = Object.keys(s.ctrl).filter((n) => s.ctrl[n] === 'S' && sup.has(n) && fd[n] >= 2);
+    if (!cand.length) cand = Object.keys(s.ctrl).filter((n) => s.ctrl[n] === 'S' && sup.has(n));
+    if (!cand.length) return;
+    const objs = Object.keys(OBJ_W).filter((o) => s.ctrl[o] === 'S').map((o) => [OBJ_W[o], bfs(D, o)]);
+    const placed = {};
+    for (const type of arr) {
+      let best = null, bs = -Infinity;
+      for (const n of cand) {
+        let sc = (fd[n] === 2 ? 1.5 : fd[n] === 3 ? 0.7 : 0) - 0.5 * s.units[n].length;
+        for (const [w, d] of objs) sc += w / (1 + (d[n] === undefined ? 9 : d[n]));
+        if (sc > bs) { bs = sc; best = n; }
+      }
+      const u = mkUnit(s, type); u.acted = true; s.units[best].push(u); placed[best] = (placed[best] || 0) + 1;
+    }
+    const where = Object.keys(placed).sort((a, b) => placed[b] - placed[a]);
+    log.push({ k: 'sov', text: arr.length + ' new Soviet pieces mobilized: ' + where.slice(0, 4).map((n) => placed[n] + ' at ' + n).join(', ') + (where.length > 4 ? ' and elsewhere' : '') + '.' });
+  }
+  function sovietAttacks(s, D, log) {
+    const w = weather(s.turn), winter = w === 'winter', thr = s.turn <= 3 || winter ? 1.0 : 1.6;
+    const plan = (T, sup) => {
+      const force = [];
+      for (const n of nbrs(D, T)) {
+        if (s.ctrl[n] !== 'S' || !sup.has(n)) continue;
+        const us = s.units[n].filter((u) => !u.acted && !u.oos && u.steps > 0), rifles = us.filter((u) => !TYPES[u.type].armor), mech = us.filter((u) => TYPES[u.type].armor);
+        let keep = winter ? 1 : Math.max(1, Math.ceil(rifles.length / 2)); if (isObj(D, n)) keep = Math.max(keep, 2);
+        const send = mech.concat(rifles.slice(0, Math.max(0, rifles.length - keep)));
+        if (send.length && send.length === s.units[n].length) send.shift(); // never empty the territory
+        for (const u of send) force.push([u, n]);
+      }
+      const defs = ground(s.units[T]), bonus = info(D)[T].f.includes('river') ? 0.5 : 0;
+      return { T, force, empty: !defs.length, defP: defs.reduce((a, u) => a + val(s, u, 'd') + bonus, 0), attP: force.reduce((a, [u]) => a + val(s, u, 'a'), 0) };
+    };
+    for (let guard = 0; guard < 40; guard++) {
+      const sup = supplied(s, D, 'S'); let best = null;
+      for (const T in s.ctrl) {
+        if (s.ctrl[T] !== 'A' || info(D)[T].o !== 'S') continue;
+        const p = plan(T, sup); if (!p.force.length) continue;
+        p.score = p.empty ? 100 : p.attP >= 2 && p.attP >= thr * p.defP ? p.attP / p.defP : 0;
+        if (p.score > 0 && (!best || p.score > best.score)) best = p;
+      }
+      if (!best) break;
+      const T = best.T;
+      if (best.empty) {
+        const pickU = best.force.find(([u]) => !TYPES[u.type].armor) || best.force[0], [u, from] = pickU;
+        s.units[from].splice(s.units[from].indexOf(u), 1); u.acted = true;
+        for (const a of s.units[T].slice()) displace(s, T, a);
+        s.units[T].push(u); s.ctrl[T] = 'S';
+        log.push({ k: 'bad', text: 'Soviet troops reoccupy ' + T + ', which was left unguarded.' });
+        continue;
+      }
+      const att = best.force.map(([u, from]) => { s.units[from].splice(s.units[from].indexOf(u), 1); u.from = from; u.acted = true; return u; });
+      const b = { target: T, att, def: s.units[T].filter((u) => sideOf(u) === 'A'), air: [], round: 0, attSide: 'S', river: info(D)[T].f.includes('river') };
+      const before = ground(b.def).reduce((a, u) => a + u.steps, 0), n0 = att.length;
+      while (!b.over && b.round < 3) rollRound(s, b);
+      const stepsLost = before - ground(b.def).reduce((a, u) => a + u.steps, 0), dead = att.filter((u) => u.steps <= 0).length;
+      if (b.result !== 'won') b.result = 'lost';
+      endBattle(s, b);
+      log.push(b.result === 'won'
+        ? { k: 'bad', text: 'Soviet counterattack retakes ' + T + ' with ' + n0 + ' pieces. You lost ' + stepsLost + ' strength.' }
+        : { k: 'good', text: 'Soviet counterattack on ' + T + ' with ' + n0 + ' pieces is repulsed: ' + dead + ' destroyed' + (stepsLost ? ', you lost ' + stepsLost + ' strength' : '') + '.' });
+    }
+  }
+  function sovietRedeploy(s, D, log) {
+    const sup = supplied(s, D, 'S'), fd = frontDist(s, D), cnt = (n) => s.units[n].filter((u) => sideOf(u) === 'S').length;
+    const want = (n) => (isObj(D, n) ? 4 : nbrs(D, n).some((x) => isObj(D, x) && s.ctrl[x] === 'S') ? 3 : 2);
+    let movedN = 0;
+    // from October the Red Army may give ground instead of being pinned and encircled
+    if (s.turn >= 9) for (const n in s.ctrl) {
+      if (s.ctrl[n] !== 'S' || !sup.has(n) || fd[n] !== 1 || isObj(D, n) || !cnt(n)) continue;
+      const axisP = nbrs(D, n).filter((x) => s.ctrl[x] === 'A').reduce((a, x) => a + ground(s.units[x]).reduce((b, u) => b + val(s, u, 'a'), 0), 0);
+      const ownD = s.units[n].reduce((a, u) => a + val(s, u, 'd'), 0);
+      const back = nbrs(D, n).filter((x) => s.ctrl[x] === 'S' && sup.has(x) && fd[x] >= 2)[0];
+      if (back && axisP >= 3 * ownD) { for (const u of s.units[n].slice()) { u.acted = true; s.units[back].push(u); } s.units[n] = []; log.push({ k: 'sov', text: 'Soviet forces fall back from ' + n + ' to ' + back + '.' }); }
+    }
+    const needy = Object.keys(s.ctrl).filter((n) => s.ctrl[n] === 'S' && sup.has(n) && (fd[n] === 1 || (isObj(D, n) && fd[n] === 2)) && cnt(n) < want(n)).sort((a, b) => (cnt(a) - want(a)) - (cnt(b) - want(b)));
+    for (const N of needy) {
+      const dN = bfs(D, N, (x) => s.ctrl[x] === 'S');
+      const donors = [];
+      for (const M in s.ctrl) { if (s.ctrl[M] !== 'S' || !sup.has(M) || fd[M] < 2 || M === N || dN[M] === undefined || dN[M] > 3) continue; const spare = cnt(M) - (isObj(D, M) ? 2 : 0); s.units[M].filter((u) => !u.acted).slice(0, Math.max(0, spare)).forEach((u) => donors.push([dN[M], u, M])); }
+      donors.sort((a, b) => a[0] - b[0]);
+      let need = want(N) - cnt(N);
+      for (const [d, u, M] of donors) {
+        if (need <= 0) break; if (u.acted) continue;
+        let at = M, steps = weather(s.turn) === 'mud' ? 1 : TYPES[u.type].m;
+        while (steps-- > 0 && at !== N) { const nx = nbrs(D, at).find((x) => s.ctrl[x] === 'S' && dN[x] === dN[at] - 1); if (!nx) break; at = nx; }
+        if (at === M) continue;
+        s.units[M].splice(s.units[M].indexOf(u), 1); s.units[at].push(u); u.acted = true; movedN++; if (at === N) need--;
+      }
+    }
+    if (movedN) log.push({ k: 'sov', text: movedN + ' Soviet pieces move up toward the front.' });
   }
   function newTurn(s, D) {
     s.turn++; s.phase = 'move1'; s.battles = {};
-    const sup = supplied(s, D, 'A');
+    const sup = supplied(s, D, 'A'), mud = weather(s.turn) === 'mud';
     for (const n in s.units) for (const u of s.units[n]) {
       if (sideOf(u) !== 'A') continue;
-      u.mp = TYPES[u.type].m; delete u.exploit; delete u.used; delete u.rebased; delete u.frozen;
+      u.mp = mud && TYPES[u.type].armor ? 1 : TYPES[u.type].m; delete u.exploit; delete u.used; delete u.rebased; delete u.frozen;
       if (sup.has(n)) delete u.oos; else u.oos = true;
     }
+    const report = { weather: weather(s.turn), changed: weather(s.turn) !== weather(s.turn - 1), arrivals: [] };
+    for (const [type, n, where] of AX_REINF[s.turn] || []) {
+      const at = s.ctrl[where] === 'A' ? where : D.T.find((t) => t.o !== 'S' && t.o !== 'X' && t.f.includes('src') && s.ctrl[t.n] === 'A');
+      const name = at && (at.n || at); if (!name) continue;
+      for (let i = 0; i < n; i++) s.units[name].push(mkUnit(s, type));
+      report.arrivals.push(n + ' ' + TYPES[type].n.toLowerCase() + ' at ' + name);
+    }
+    return report;
   }
   function dateOf(turn) {
-    const d = new Date(Date.UTC(1941, 5, 22 + 14 * (turn - 1)));
+    const d = turnDate(turn);
     return d.getUTCDate() + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getUTCMonth()] + ' ' + d.getUTCFullYear();
   }
   const objectives = (s, D) => { const o = D.T.filter((t) => t.f.includes('obj')); return { held: o.filter((t) => s.ctrl[t.n] === 'A').length, total: o.length }; };
 
-  const api = { TYPES, ORDER, FIN_OK, newGame, nbrs, sideOf, ground, enemyUnits, val, blocked, movable, move, snapshot, restore, airInRange, startBattle, rollRound, endBattle, nextPhase, supplied, pockets, sovietPhase, newTurn, dateOf, objectives, setRng: (f) => (rng = f) };
+  const api = { TYPES, ORDER, FIN_OK, newGame, nbrs, sideOf, ground, enemyUnits, val, blocked, movable, move, snapshot, restore, airInRange, startBattle, rollRound, endBattle, nextPhase, supplied, pockets, sovietPhase, newTurn, dateOf, objectives, weather, frontDist, setRng: (f) => (rng = f) };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Game = api;
 })(typeof window !== 'undefined' ? window : globalThis);

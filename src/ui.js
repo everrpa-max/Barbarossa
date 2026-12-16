@@ -2,7 +2,10 @@
 (function () {
   const G = Game, T = G.TYPES;
   const FILL = { G: '#a3a8ac', F: '#c3ccd6', R: '#d6c392', H: '#b9c4a3', S: '#e3b3a0', X: '#ebe8e1' };
-  const CC = { G: '#3d4348', S: '#9b2c1f', R: '#8a6d1f', F: '#3f5f86', H: '#55702f' };
+  const CC = { G: '#3d4348', S: '#9b2c1f', R: '#8a6d1f', F: '#3f5f86', H: '#55702f', I: '#6b5b8a' };
+  const WX = { clear: 'Clear', mud: 'Mud', frost: 'Frost', winter: 'Winter' };
+  const WXNOTE = { mud: 'Mud season: panzers move 1 and cannot exploit.', winter: 'Deep winter: German attacks are at −1.', frost: 'The ground has frozen: movement is back to normal.', clear: 'The weather has cleared.' };
+  const KEY = 'barbarossa.save.v2';
   const OWN = { G: 'Germany', F: 'Finland', R: 'Romania', H: 'Hungary', S: 'Soviet Union' };
   const NS = 'http://www.w3.org/2000/svg', svg = document.getElementById('map');
   const $ = (id) => document.getElementById(id);
@@ -23,11 +26,13 @@
   D.T.forEach((t) => {
     if (t.o === 'X') return;
     const obj = t.f.includes('obj');
-    el('text', { x: t.xy[0], y: t.xy[1] - 12, 'text-anchor': 'middle', class: 'lab' + (obj ? ' obj' : '') }, gN).textContent = (obj ? '★ ' : '') + t.n;
+    el('text', { x: t.xy[0], y: t.xy[1] - 12, 'text-anchor': 'middle', class: 'lab' + (obj ? ' obj' : '') }, gN).textContent = (obj ? '★ ' : '') + t.n + (t.f.includes('river') ? ' ≈' : '');
   });
 
   // ---- game state ----
-  let S = G.newGame(D), undo = [], sel = null, pick = {}, battle = null;
+  let S = load() || G.newGame(D), undo = [], sel = null, pick = {}, battle = null, wipe = false;
+  function load() { try { const o = JSON.parse(localStorage.getItem(KEY) || 'null'); return o && o.ctrl && o.units && o.ctrl.Moscow ? o : null; } catch (e) { return null; } }
+  function save() { if (battle || S.phase === 'soviet') return; try { localStorage.setItem(KEY, G.snapshot(S)); } catch (e) {} }
   const groups = (us) => { const g = {}; for (const u of us) (g[u.type] = g[u.type] || []).push(u); return G.ORDER.filter((k) => g[k]).map((k) => [k, g[k]]); };
 
   function counter(x, y, type, us, cls) {
@@ -55,11 +60,12 @@
     for (const n of Object.keys(dest)) gT.appendChild(paths[n]);
     if (sel) gT.appendChild(paths[sel]);
     const o = G.objectives(S, D);
-    $('date').textContent = G.dateOf(S.turn) + ' · Turn ' + S.turn;
+    $('date').textContent = G.dateOf(S.turn) + ' · ' + WX[G.weather(S.turn)];
     $('objs').textContent = '★ ' + o.held + '/' + o.total;
     const nb = Object.keys(S.battles).length, mv = S.phase === 'move1' || S.phase === 'move2';
     $('phase').textContent = S.phase === 'move1' ? 'Move and attack' : S.phase === 'move2' ? 'Panzer exploitation' : 'Battles';
     $('go').textContent = nb ? 'Fight ' + nb + (nb > 1 ? ' battles' : ' battle') : S.phase === 'move1' ? 'End moves' : 'End turn';
+    save();
     $('undo').disabled = !mv || !undo.length;
     $('undo').textContent = undo.length > 1 ? 'Undo (' + undo.length + ')' : 'Undo';
   }
@@ -88,10 +94,11 @@
   const unitLine = (s, us) => groups(us).map(([k, list]) => { const dmg = list.filter((u) => u.steps < T[k].steps).length; return '<span><b>' + list.length + '</b> ' + T[k].n.toLowerCase() + (dmg ? ' <i>(' + dmg + ' damaged)</i>' : '') + '</span>'; }).join('');
   function sheet() {
     const box = $('sheet');
-    if (!sel) { box.innerHTML = '<h2>Your move</h2><p>Tap one of your territories, choose units, then tap a highlighted neighbour. Yellow is a move, red is an attack.</p>'; return; }
+    if (!sel) { box.innerHTML = '<h2>Turn ' + S.turn + '</h2><p>Tap one of your territories, choose units, then tap a highlighted neighbour. Yellow is a move, red is an attack. Your game saves on this device as you play.</p><button type="button" class="link" id="newgame">' + (wipe ? 'Tap again to erase this game and restart' : 'Start a new game') + '</button>'; return; }
+    wipe = false;
     const t = by[sel], us = S.units[sel], mv = S.phase === 'move1' || S.phase === 'move2', own = S.ctrl[sel] === 'A';
     const tags = [own ? (t.o === 'S' ? 'Captured' : OWN[t.o]) : 'Soviet Union'];
-    if (t.f.includes('obj')) tags.push('objective'); if (t.f.includes('src')) tags.push('supply source'); if (t.f.includes('marsh')) tags.push('marsh, no armor');
+    if (t.f.includes('obj')) tags.push('objective'); if (t.f.includes('src')) tags.push('supply source'); if (t.f.includes('marsh')) tags.push('marsh, no armor'); if (t.f.includes('river')) tags.push('river line: defenders +1 in round 1');
     if (us.some((u) => u.oos)) tags.push('cut off: fights at −1');
     let h = '<h2>' + sel + '</h2><p>' + tags.join(' · ') + '</p>';
     const can = own && mv ? groups(G.movable(S, D, sel)) : [];
@@ -107,6 +114,7 @@
     box.innerHTML = h;
   }
   $('sheet').addEventListener('click', (e) => {
+    if (e.target.id === 'newgame') { if (!wipe) { wipe = true; return sheet(); } wipe = false; S = G.newGame(D); undo = []; return select(null); }
     const b = e.target.closest('.st'); if (!b) return;
     const k = b.dataset.k, max = G.movable(S, D, sel).filter((u) => u.type === k).length;
     pick[k] = Math.min(max, Math.max(0, (pick[k] || 0) + +b.dataset.d)); sheet(); draw();
@@ -130,7 +138,7 @@
   const dice = (rolls) => rolls.map((r) => '<i class="die' + (r.hit ? ' hit' : '') + '">' + r.r + '</i>').join('') || '<small>none</small>';
   const sideList = (us, mode) => groups(us.filter((u) => u.steps > 0)).map(([k, list]) => list.length + ' ' + T[k].n.toLowerCase() + ' <small>(' + (T[k].air ? 3 : Math.max(...list.map((u) => G.val(S, u, mode))) ) + ')</small>').join(', ') || 'none left';
   function openBattle(n) {
-    battle = G.startBattle(S, n); battle.avail = G.airInRange(S, D, n); battle.html = '';
+    battle = G.startBattle(S, n, D); battle.avail = G.airInRange(S, D, n); battle.html = '';
     $('modal').hidden = false; paintBattle();
   }
   function paintBattle() {
@@ -138,7 +146,7 @@
     let h = '<h2>Battle of ' + b.target + '</h2>';
     h += '<div class="vs"><div><b>You attack</b><br>' + sideList(b.att.concat(b.air.map((x) => x.u)), 'a') + '</div><div><b>Soviets defend</b><br>' + sideList(b.def, 'd') + '</div></div>';
     if (!b.round && b.avail.length) h += '<div class="row air"><span class="nm">Luftwaffe support <small>' + b.avail.length + ' in range</small></span><button type="button" class="st" data-a="-1" aria-label="Less air support">−</button><b class="q">' + b.air.length + '</b><button type="button" class="st" data-a="1" aria-label="More air support">+</button></div>';
-    h += '<div class="rounds">' + (b.html || '<p class="hint">Numbers in brackets are what each piece needs to roll, or lower, to hit.</p>') + '</div>';
+    h += '<div class="rounds">' + (b.html || '<p class="hint">Numbers in brackets are what each piece needs to roll, or lower, to hit.' + (b.river ? ' The defenders hold a river line: +1 for them in round 1.' : '') + (G.weather(S.turn) === 'winter' ? ' Winter: your attack values are already reduced by 1.' : '') + '</p>') + '</div>';
     if (done) h += '<p class="res ' + b.result + '">' + (b.result === 'won' ? 'Victory. ' + b.target + ' is yours.' : b.result === 'retreat' ? 'You broke off the attack.' : 'The attack failed.') + '</p><div class="btns"><button type="button" id="bnext" class="pri">Continue</button></div>';
     else h += '<div class="btns"><button type="button" id="broll" class="pri">Roll round ' + (b.round + 1) + '</button><button type="button" id="ball">Finish battle</button><button type="button" id="bret">' + (b.round ? 'Retreat' : 'Call off') + '</button></div>';
     $('card').innerHTML = h; const r = $('card').querySelector('.rounds'); r.scrollTop = r.scrollHeight;
@@ -149,7 +157,7 @@
   }
   $('card').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
-    if (b.id === 'snext') { $('modal').hidden = true; G.newTurn(S, D); undo = []; return select(null); }
+    if (b.id === 'snext') { $('modal').hidden = true; const rpt = G.newTurn(S, D); undo = []; select(null); const msg = (rpt.changed ? WXNOTE[rpt.weather] + ' ' : '') + (rpt.arrivals.length ? 'Reinforcements: ' + rpt.arrivals.join(', ') + '.' : ''); if (msg) toast(msg); return; }
     if (!battle) return;
     if (b.dataset.a) { const d = +b.dataset.a; if (d > 0 && battle.air.length < battle.avail.length) battle.air.push(battle.avail[battle.air.length]); if (d < 0) battle.air.pop(); return paintBattle(); }
     if (b.id === 'broll') { round(); if (battle.over) G.endBattle(S, battle); draw(); return paintBattle(); }
@@ -159,10 +167,10 @@
   });
   function sovietTurn() {
     const log = G.sovietPhase(S, D); draw();
-    $('card').innerHTML = '<h2>Soviet reply</h2><p class="hint">' + G.dateOf(S.turn) + '. The Red Army is under orders to stand fast.</p><ul class="log">' + log.map((l) => '<li class="' + l.k + '">' + l.text + '</li>').join('') + '</ul><p class="hint">Losses so far: Soviet ' + S.lost.S + ' pieces (' + S.lost.surr + ' surrendered), Axis ' + S.lost.A + '.</p><div class="btns"><button type="button" id="snext" class="pri">Start turn ' + (S.turn + 1) + '</button></div>';
+    $('card').innerHTML = '<h2>Soviet reply</h2><p class="hint">' + G.dateOf(S.turn) + '. ' + (S.turn < 9 ? 'The Red Army is under orders to stand fast.' : 'The Red Army may now give ground.') + '</p><ul class="log">' + log.map((l) => '<li class="' + l.k + '">' + l.text + '</li>').join('') + '</ul><p class="hint">Losses so far: Soviet ' + S.lost.S + ' pieces (' + S.lost.surr + ' surrendered), Axis ' + S.lost.A + '.</p><div class="btns"><button type="button" id="snext" class="pri">Start turn ' + (S.turn + 1) + '</button></div>';
     $('modal').hidden = false;
   }
-  let toastT; function toast(msg) { const t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => (t.hidden = true), 3500); }
+  let toastT; function toast(msg) { const t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => (t.hidden = true), 6000); }
 
   // ---- pan, pinch and tap ----
   let vb = { x: 60, y: 560, w: 520, h: 520 };
@@ -186,5 +194,6 @@
   $('fit').addEventListener('click', () => { vb = { x: 0, y: 0, w: D.W, h: D.H }; setVB(); });
   const r0 = svg.getBoundingClientRect(); if (r0.width) vb.h = vb.w * r0.height / r0.width;
   setVB(); select(null);
+  if (S.phase === 'combat1' || S.phase === 'combat2' || S.phase === 'soviet') advance(); // resume a saved game mid-turn
   window.__dbg = { tap, state: () => S, pos: (n) => { const r = svg.getBoundingClientRect(), s = Math.max(vb.w / r.width, vb.h / r.height), ox = (r.width - vb.w / s) / 2, oy = (r.height - vb.h / s) / 2; return { x: r.left + ox + (by[n].xy[0] - vb.x) / s, y: r.top + oy + (by[n].xy[1] - 30 - vb.y) / s }; } };
 })();

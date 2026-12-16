@@ -363,12 +363,22 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
       const defs = ground(s.units[T]), bonus = info(D)[T].f.includes('river') ? 0.5 : 0;
       return { T, force, empty: !defs.length, defP: defs.reduce((a, u) => a + val(s, u, 'd') + bonus, 0), attP: force.reduce((a, [u]) => a + val(s, u, 'a'), 0) };
     };
+    // empty ground is only worth a piece if it is an objective, cuts Axis supply, or reconnects cut-off Soviet troops
+    const whyTake = (T) => {
+      if (isObj(D, T)) return 'retake the objective';
+      const a0 = supplied(s, D, 'A'), s0 = supplied(s, D, 'S'); s.ctrl[T] = 'S';
+      const a1 = supplied(s, D, 'A'), s1 = supplied(s, D, 'S'); s.ctrl[T] = 'A';
+      for (const n in s.ctrl) if (s.ctrl[n] === 'S' && n !== T && !s0.has(n) && s1.has(n) && s.units[n].length) return 'reach their cut-off troops';
+      for (const n in s.ctrl) if (s.ctrl[n] === 'A' && n !== T && a0.has(n) && !a1.has(n) && ground(s.units[n]).length) return 'cut your supply line';
+      return null;
+    };
     for (let guard = 0; guard < 40; guard++) {
       const sup = supplied(s, D, 'S'); let best = null;
       for (const T in s.ctrl) {
         if (s.ctrl[T] !== 'A' || info(D)[T].o !== 'S') continue;
         const p = plan(T, sup); if (!p.force.length) continue;
-        p.score = p.empty ? 100 : p.attP >= 2 && p.attP >= thr * p.defP ? p.attP / p.defP : 0;
+        if (p.empty) p.why = whyTake(T);
+        p.score = p.empty ? (p.why ? 100 : 0) : p.attP >= 2 && p.attP >= thr * p.defP ? p.attP / p.defP : 0;
         if (p.score > 0 && (!best || p.score > best.score)) best = p;
       }
       if (!best) break;
@@ -378,7 +388,7 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
         s.units[from].splice(s.units[from].indexOf(u), 1); u.acted = true;
         for (const a of s.units[T].slice()) displace(s, T, a);
         s.units[T].push(u); s.ctrl[T] = 'S';
-        log.push({ k: 'bad', text: 'Soviet troops reoccupy ' + T + ', which was left unguarded.' });
+        log.push({ k: 'bad', text: 'Soviet troops reoccupy unguarded ' + T + ' to ' + best.why + '.' });
         continue;
       }
       const att = best.force.map(([u, from]) => { s.units[from].splice(s.units[from].indexOf(u), 1); u.from = from; u.acted = true; return u; });

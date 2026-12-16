@@ -1,0 +1,189 @@
+// Barbarossa touch interface. Expects window.D (map data) and window.Game (rules).
+(function () {
+  const G = Game, T = G.TYPES;
+  const FILL = { G: '#a3a8ac', F: '#c3ccd6', R: '#d6c392', H: '#b9c4a3', S: '#e3b3a0', X: '#ebe8e1' };
+  const CC = { G: '#3d4348', S: '#9b2c1f', R: '#8a6d1f', F: '#3f5f86', H: '#55702f' };
+  const OWN = { G: 'Germany', F: 'Finland', R: 'Romania', H: 'Hungary', S: 'Soviet Union' };
+  const NS = 'http://www.w3.org/2000/svg', svg = document.getElementById('map');
+  const $ = (id) => document.getElementById(id);
+  const el = (n, a, p) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); (p || svg).appendChild(e); return e; };
+  const by = {}; D.T.forEach((t) => (by[t.n] = t));
+
+  // ---- static map ----
+  const defs = el('defs', {}), pat = el('pattern', { id: 'marsh', width: 8, height: 8, patternUnits: 'userSpaceOnUse' }, defs);
+  el('path', { d: 'M0 6h5M4 2h4', stroke: '#5b7a5a', 'stroke-width': 1 }, pat);
+  const gT = el('g', {}), gM = el('g', {}), gR = el('g', {}), gN = el('g', {}), gU = el('g', {});
+  const paths = {};
+  D.T.forEach((t) => {
+    const p = el('path', { d: t.d, fill: FILL[t.o], 'fill-rule': 'evenodd', class: 't' + (t.o === 'X' ? ' x' : '') }, gT);
+    paths[t.n] = p; p.dataset.n = t.n;
+    if (t.f.includes('marsh')) el('path', { d: t.d, fill: 'url(#marsh)', 'pointer-events': 'none' }, gM);
+  });
+  for (const k in D.rivers) el('path', { d: 'M' + D.rivers[k].map((p) => p.join(',')).join('L'), fill: 'none', stroke: '#4f86b5', 'stroke-width': 2.5, opacity: 0.8, 'pointer-events': 'none' }, gR);
+  D.T.forEach((t) => {
+    if (t.o === 'X') return;
+    const obj = t.f.includes('obj');
+    el('text', { x: t.xy[0], y: t.xy[1] - 12, 'text-anchor': 'middle', class: 'lab' + (obj ? ' obj' : '') }, gN).textContent = (obj ? '★ ' : '') + t.n;
+  });
+
+  // ---- game state ----
+  let S = G.newGame(D), undoTxt = G.snapshot(S), sel = null, pick = {}, battle = null;
+  const groups = (us) => { const g = {}; for (const u of us) (g[u.type] = g[u.type] || []).push(u); return G.ORDER.filter((k) => g[k]).map((k) => [k, g[k]]); };
+
+  function counter(x, y, type, us, cls) {
+    const t = T[type], g = el('g', { class: 'c ' + (cls || ''), transform: 'translate(' + x + ',' + y + ')' }, gU);
+    el('rect', { x: -11, y: -8, width: 22, height: 16, rx: 2, fill: CC[t.nat], class: 'cr' }, g);
+    if (t.k === 'a') el('ellipse', { rx: 7.5, ry: 4.5, fill: 'none', stroke: '#fff', 'stroke-width': 1.2, opacity: 0.5 }, g);
+    else if (t.k === 'air') el('path', { d: 'M-7,0L7,0M0,-5L0,5', stroke: '#fff', 'stroke-width': 1.2, opacity: 0.5 }, g);
+    else el('path', { d: 'M-7,-5L7,5M-7,5L7,-5', stroke: '#fff', 'stroke-width': 1.2, opacity: 0.5 }, g);
+    el('text', { y: 4, 'text-anchor': 'middle', class: 'cn' }, g).textContent = us.length;
+    if (us.some((u) => u.steps < t.steps)) el('circle', { cx: 9, cy: -6, r: 3, fill: '#f2c84b', stroke: '#222', 'stroke-width': 0.6 }, g);
+  }
+  function draw() {
+    while (gU.firstChild) gU.removeChild(gU.firstChild);
+    const dest = sel ? destinations() : {};
+    for (const t of D.T) {
+      if (t.o === 'X') continue;
+      const p = paths[t.n], axis = S.ctrl[t.n] === 'A', us = S.units[t.n];
+      p.setAttribute('fill', axis ? (t.o === 'S' ? '#b9bdc1' : FILL[t.o]) : FILL.S);
+      p.setAttribute('class', 't' + (t.n === sel ? ' sel' : '') + (dest[t.n] ? (dest[t.n] === 'attack' ? ' atk' : ' nb') : '') + (us.some((u) => u.oos) ? ' oos' : ''));
+      const g = groups(us), [x, y] = t.xy;
+      g.forEach(([k, list], j) => counter(x + (j - (g.length - 1) / 2) * 24, y + 2, k, list, list.some((u) => u.oos) ? 'cut' : ''));
+      const b = S.battles[t.n];
+      if (b) { const ga = groups(b); ga.forEach(([k, list], j) => counter(x + (j - (ga.length - 1) / 2) * 24, y + 21, k, list, 'atkc')); }
+    }
+    for (const n of Object.keys(dest)) gT.appendChild(paths[n]);
+    if (sel) gT.appendChild(paths[sel]);
+    const o = G.objectives(S, D);
+    $('date').textContent = G.dateOf(S.turn) + ' · Turn ' + S.turn;
+    $('objs').textContent = '★ ' + o.held + '/' + o.total;
+    const nb = Object.keys(S.battles).length, mv = S.phase === 'move1' || S.phase === 'move2';
+    $('phase').textContent = S.phase === 'move1' ? 'Move and attack' : S.phase === 'move2' ? 'Panzer exploitation' : 'Battles';
+    $('go').textContent = nb ? 'Fight ' + nb + (nb > 1 ? ' battles' : ' battle') : S.phase === 'move1' ? 'End moves' : 'End turn';
+    $('undo').disabled = !mv || G.snapshot(S) === undoTxt;
+  }
+
+  // ---- selection and movement ----
+  const pickedIds = () => { const ids = []; if (!sel) return ids; for (const [k, list] of groups(G.movable(S, D, sel))) ids.push(...list.slice(0, pick[k] || 0).map((u) => u.id)); return ids; };
+  function destinations() {
+    const out = {}, ids = pickedIds(), us = S.units[sel].filter((u) => ids.includes(u.id));
+    for (const to of G.nbrs(D, sel)) if (us.some((u) => !G.blocked(S, D, u, sel, to)))
+      out[to] = S.ctrl[to] !== 'A' && G.enemyUnits(S, to, 'A').length ? 'attack' : 'move';
+    return out;
+  }
+  function select(n) {
+    sel = n; pick = {};
+    if (n && (S.phase === 'move1' || S.phase === 'move2')) for (const [k, list] of groups(G.movable(S, D, n))) pick[k] = T[k].air ? 0 : list.length;
+    sheet(); draw();
+  }
+  function tap(n) {
+    if (!by[n] || by[n].o === 'X') return;
+    if (sel && n !== sel && (S.phase === 'move1' || S.phase === 'move2')) {
+      const dest = destinations();
+      if (dest[n]) { G.move(S, D, sel, n, pickedIds()); select(dest[n] === 'move' && S.ctrl[n] === 'A' && G.movable(S, D, n).length ? n : sel); return; }
+    }
+    select(n);
+  }
+  const unitLine = (s, us) => groups(us).map(([k, list]) => { const dmg = list.filter((u) => u.steps < T[k].steps).length; return '<span><b>' + list.length + '</b> ' + T[k].n.toLowerCase() + (dmg ? ' <i>(' + dmg + ' damaged)</i>' : '') + '</span>'; }).join('');
+  function sheet() {
+    const box = $('sheet');
+    if (!sel) { box.innerHTML = '<h2>Your move</h2><p>Tap one of your territories, choose units, then tap a highlighted neighbour. Yellow is a move, red is an attack.</p>'; return; }
+    const t = by[sel], us = S.units[sel], mv = S.phase === 'move1' || S.phase === 'move2', own = S.ctrl[sel] === 'A';
+    const tags = [own ? (t.o === 'S' ? 'Captured' : OWN[t.o]) : 'Soviet Union'];
+    if (t.f.includes('obj')) tags.push('objective'); if (t.f.includes('src')) tags.push('supply source'); if (t.f.includes('marsh')) tags.push('marsh, no armor');
+    if (us.some((u) => u.oos)) tags.push('cut off: fights at −1');
+    let h = '<h2>' + sel + '</h2><p>' + tags.join(' · ') + '</p>';
+    const can = own && mv ? groups(G.movable(S, D, sel)) : [];
+    if (can.length) {
+      h += '<div class="rows">' + can.map(([k, list]) => '<div class="row"><span class="nm">' + T[k].n + ' <small>' + (T[k].air ? 'rebase' : 'att ' + T[k].a + ' · def ' + T[k].d) + '</small></span><button type="button" class="st" data-k="' + k + '" data-d="-1" aria-label="Fewer ' + T[k].n + '">−</button><b class="q">' + (pick[k] || 0) + '/' + list.length + '</b><button type="button" class="st" data-k="' + k + '" data-d="1" aria-label="More ' + T[k].n + '">+</button></div>').join('') + '</div>';
+      const stuck = us.length - can.reduce((a, c) => a + c[1].length, 0);
+      h += '<p class="hint">Tap a highlighted territory to send them.' + (stuck ? ' ' + stuck + ' other piece' + (stuck > 1 ? 's' : '') + ' here cannot move now.' : '') + '</p>';
+    } else {
+      h += '<div class="units">' + (us.length ? unitLine(S, us) : '<span>No units here</span>') + '</div>';
+      if (own && mv && us.length) { const u = us[0], why = G.nbrs(D, sel).map((to) => G.blocked(S, D, u, sel, to)).find((x) => x && x !== 'Not adjacent'); if (why) h += '<p class="hint">' + why + '.</p>'; }
+    }
+    if (S.battles[sel]) h += '<p class="hint"><b>Attacking with:</b> ' + unitLine(S, S.battles[sel]).replace(/<\/?span>/g, ' ') + '</p>';
+    box.innerHTML = h;
+  }
+  $('sheet').addEventListener('click', (e) => {
+    const b = e.target.closest('.st'); if (!b) return;
+    const k = b.dataset.k, max = G.movable(S, D, sel).filter((u) => u.type === k).length;
+    pick[k] = Math.min(max, Math.max(0, (pick[k] || 0) + +b.dataset.d)); sheet(); draw();
+  });
+  $('undo').addEventListener('click', () => { S = G.restore(undoTxt); select(null); });
+  $('go').addEventListener('click', () => {
+    if (S.phase === 'move1' || S.phase === 'move2') G.nextPhase(S);
+    select(null); advance();
+  });
+  function advance() {
+    if (S.phase === 'combat1' || S.phase === 'combat2') {
+      const next = Object.keys(S.battles)[0];
+      if (next) return openBattle(next);
+      G.nextPhase(S);
+      if (S.phase === 'move2') { undoTxt = G.snapshot(S); toast('Panzers that won may now advance one more territory.'); select(null); return; }
+    }
+    if (S.phase === 'soviet') return sovietTurn();
+  }
+
+  // ---- battle dialog ----
+  const dice = (rolls) => rolls.map((r) => '<i class="die' + (r.hit ? ' hit' : '') + '">' + r.r + '</i>').join('') || '<small>none</small>';
+  const sideList = (us, mode) => groups(us.filter((u) => u.steps > 0)).map(([k, list]) => list.length + ' ' + T[k].n.toLowerCase() + ' <small>(' + (T[k].air ? 3 : Math.max(...list.map((u) => G.val(S, u, mode))) ) + ')</small>').join(', ') || 'none left';
+  function openBattle(n) {
+    battle = G.startBattle(S, n); battle.avail = G.airInRange(S, D, n); battle.html = '';
+    $('modal').hidden = false; paintBattle();
+  }
+  function paintBattle() {
+    const b = battle, done = b.over;
+    let h = '<h2>Battle of ' + b.target + '</h2>';
+    h += '<div class="vs"><div><b>You attack</b><br>' + sideList(b.att.concat(b.air.map((x) => x.u)), 'a') + '</div><div><b>Soviets defend</b><br>' + sideList(b.def, 'd') + '</div></div>';
+    if (!b.round && b.avail.length) h += '<div class="row air"><span class="nm">Luftwaffe support <small>' + b.avail.length + ' in range</small></span><button type="button" class="st" data-a="-1" aria-label="Less air support">−</button><b class="q">' + b.air.length + '</b><button type="button" class="st" data-a="1" aria-label="More air support">+</button></div>';
+    h += '<div class="rounds">' + (b.html || '<p class="hint">Numbers in brackets are what each piece needs to roll, or lower, to hit.</p>') + '</div>';
+    if (done) h += '<p class="res ' + b.result + '">' + (b.result === 'won' ? 'Victory. ' + b.target + ' is yours.' : b.result === 'retreat' ? 'You broke off the attack.' : 'The attack failed.') + '</p><div class="btns"><button type="button" id="bnext" class="pri">Continue</button></div>';
+    else h += '<div class="btns"><button type="button" id="broll" class="pri">Roll round ' + (b.round + 1) + '</button><button type="button" id="ball">Finish battle</button><button type="button" id="bret">' + (b.round ? 'Retreat' : 'Call off') + '</button></div>';
+    $('card').innerHTML = h; const r = $('card').querySelector('.rounds'); r.scrollTop = r.scrollHeight;
+  }
+  function round() {
+    const r = G.rollRound(S, battle);
+    battle.html += '<div class="rd"><b>Round ' + battle.round + '</b><div>You ' + dice(r.aR) + ' <span>' + r.aHits + ' hit' + (r.aHits === 1 ? '' : 's') + '</span></div><div>They ' + dice(r.dR) + ' <span>' + r.dHits + ' hit' + (r.dHits === 1 ? '' : 's') + '</span></div></div>';
+  }
+  $('card').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.id === 'snext') { $('modal').hidden = true; G.newTurn(S, D); undoTxt = G.snapshot(S); return select(null); }
+    if (!battle) return;
+    if (b.dataset.a) { const d = +b.dataset.a; if (d > 0 && battle.air.length < battle.avail.length) battle.air.push(battle.avail[battle.air.length]); if (d < 0) battle.air.pop(); return paintBattle(); }
+    if (b.id === 'broll') { round(); if (battle.over) G.endBattle(S, battle); draw(); return paintBattle(); }
+    if (b.id === 'ball') { let n = 0; while (!battle.over && n++ < 40) round(); G.endBattle(S, battle); draw(); return paintBattle(); }
+    if (b.id === 'bret') { G.endBattle(S, battle, true); draw(); return paintBattle(); }
+    if (b.id === 'bnext') { battle = null; $('modal').hidden = true; draw(); return advance(); }
+  });
+  function sovietTurn() {
+    const log = G.sovietPhase(S, D); draw();
+    $('card').innerHTML = '<h2>Soviet reply</h2><p class="hint">' + G.dateOf(S.turn) + '. The Red Army is under orders to stand fast.</p><ul class="log">' + log.map((l) => '<li class="' + l.k + '">' + l.text + '</li>').join('') + '</ul><p class="hint">Losses so far: Soviet ' + S.lost.S + ' pieces (' + S.lost.surr + ' surrendered), Axis ' + S.lost.A + '.</p><div class="btns"><button type="button" id="snext" class="pri">Start turn ' + (S.turn + 1) + '</button></div>';
+    $('modal').hidden = false;
+  }
+  let toastT; function toast(msg) { const t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => (t.hidden = true), 3500); }
+
+  // ---- pan, pinch and tap ----
+  let vb = { x: 60, y: 560, w: 520, h: 520 };
+  const setVB = () => svg.setAttribute('viewBox', vb.x + ' ' + vb.y + ' ' + vb.w + ' ' + vb.h);
+  function toMap(cx, cy) { const r = svg.getBoundingClientRect(), s = Math.max(vb.w / r.width, vb.h / r.height), ox = (r.width - vb.w / s) / 2, oy = (r.height - vb.h / s) / 2; return { x: vb.x + (cx - r.left - ox) * s, y: vb.y + (cy - r.top - oy) * s, s }; }
+  function zoom(k, cx, cy) { const p = toMap(cx, cy), nw = Math.min(Math.max(vb.w * k, 160), D.W * 1.6), kk = nw / vb.w; vb.x = p.x - (p.x - vb.x) * kk; vb.y = p.y - (p.y - vb.y) * kk; vb.w = nw; vb.h *= kk; }
+  const pts = new Map(); let moved = 0, last = null, downT = null;
+  svg.addEventListener('pointerdown', (e) => { svg.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (pts.size === 1) { moved = 0; downT = e.target; } last = null; });
+  svg.addEventListener('pointermove', (e) => {
+    if (!pts.has(e.pointerId)) return; const prev = pts.get(e.pointerId), cur = { x: e.clientX, y: e.clientY };
+    if (pts.size === 1) { const s = toMap(0, 0).s; vb.x -= (cur.x - prev.x) * s; vb.y -= (cur.y - prev.y) * s; moved += Math.abs(cur.x - prev.x) + Math.abs(cur.y - prev.y); }
+    pts.set(e.pointerId, cur);
+    if (pts.size === 2) { const [a, b] = [...pts.values()], dist = Math.hypot(a.x - b.x, a.y - b.y), mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      if (last) { zoom(Math.min(Math.max(last.dist / dist, 0.5), 2), mid.x, mid.y); const s = toMap(0, 0).s; vb.x -= (mid.x - last.mid.x) * s; vb.y -= (mid.y - last.mid.y) * s; }
+      last = { dist, mid }; moved += 10; }
+    setVB();
+  });
+  svg.addEventListener('pointerup', (e) => { if (!pts.has(e.pointerId)) return; pts.delete(e.pointerId); last = null; if (pts.size === 0 && moved < 8 && downT && downT.dataset && downT.dataset.n) tap(downT.dataset.n); });
+  svg.addEventListener('pointercancel', (e) => { pts.delete(e.pointerId); last = null; });
+  svg.addEventListener('wheel', (e) => { e.preventDefault(); zoom(e.deltaY > 0 ? 1.15 : 0.87, e.clientX, e.clientY); setVB(); }, { passive: false });
+  $('fit').addEventListener('click', () => { vb = { x: 0, y: 0, w: D.W, h: D.H }; setVB(); });
+  const r0 = svg.getBoundingClientRect(); if (r0.width) vb.h = vb.w * r0.height / r0.width;
+  setVB(); select(null);
+  window.__dbg = { tap, state: () => S, pos: (n) => { const r = svg.getBoundingClientRect(), s = Math.max(vb.w / r.width, vb.h / r.height), ox = (r.width - vb.w / s) / 2, oy = (r.height - vb.h / s) / 2; return { x: r.left + ox + (by[n].xy[0] - vb.x) / s, y: r.top + oy + (by[n].xy[1] - 30 - vb.y) / s }; } };
+})();

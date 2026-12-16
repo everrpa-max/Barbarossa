@@ -1,103 +1,82 @@
 import fs from 'fs'; import {SETUP} from './setup.mjs';
-const m=JSON.parse(fs.readFileSync('map.json'));
+const here=new URL('.',import.meta.url).pathname;
+const m=JSON.parse(fs.readFileSync(here+'map.json'));
 const T=m.terr.map(t=>({n:t.name,o:t.owner,f:t.flags,xy:t.xy,d:t.mp.map(poly=>poly.map(r=>'M'+r.map(p=>p.join(',')).join('L')+'Z').join('')).join(''),u:SETUP[t.name]||null}));
 const data={W:m.W,H:m.H,T,adj:m.adj,rivers:m.rivers};
 const html=`<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>Barbarossa map test</title>
-<meta name="claude:search" content="A touch test of a strategy game map of the 1941 Eastern Front, from Poland to Moscow and the White Sea to Crimea. Drag to pan, pinch to zoom, and tap a territory to see its starting units and neighbours. Flat-colour vector board with unit counters. An early wargame prototype with no rules yet.">
+<title>Barbarossa</title>
+<meta name="claude:search" content="A turn-based strategy game of the 1941 German invasion of the Soviet Union, played as the Axis on a map from Poland to Moscow. Tap a territory, choose units, and tap a neighbour to move or attack; battles are fought with dice, and cut-off Soviet forces may surrender. Flat-colour vector board with unit counters, in the style of Axis and Allies or TripleA. Work in progress.">
 <style>
-:root{ /* layout: full-height app; map fills the screen, info sheet docks at the bottom */
- --sea:#c5d8e4; --ink:#1f2326; --paper:#f4f1ea; --line:#6b5a52; --axis:#3d4348; --sov:#9b2c1f; --hi:#f2c84b;
+:root{ /* layout: full-height app; header on top, map fills the middle, unit sheet docks at the bottom */
+ --sea:#c5d8e4; --ink:#1f2326; --paper:#f4f1ea; --line:#6b5a52; --axis:#3d4348; --sov:#9b2c1f; --hi:#f2c84b; --atk:#d0281c;
  --font:-apple-system,"Helvetica Neue",Helvetica,Arial,sans-serif; color-scheme:light }
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
-html,body{height:100%;margin:0;background:var(--paper);color:var(--ink);font-family:var(--font);overflow:hidden;-webkit-text-size-adjust:100%}
-#app{height:100%;display:flex;flex-direction:column}
+html,body{height:100%;width:100%;margin:0;position:fixed;inset:0;background:var(--paper);color:var(--ink);font-family:var(--font);overflow:hidden;-webkit-text-size-adjust:100%}
+#app{height:100%;width:100%;display:flex;flex-direction:column;overflow:hidden}
+button{font:inherit;color:inherit;touch-action:manipulation} button:focus-visible{outline:2px solid var(--hi);outline-offset:2px}
+[hidden]{display:none!important}
 </style></head><body><div id="app">
 <style>
-header{display:flex;align-items:baseline;gap:10px;padding:10px 16px;background:var(--ink);color:#fff}
-header h1{white-space:nowrap;font-size:16px;margin:0;font-weight:700;letter-spacing:.02em} header span{white-space:nowrap;font-size:13px;opacity:.75;font-variant-numeric:tabular-nums}
-header button{margin-left:auto;font:inherit;font-size:13px;color:#fff;background:#3a4046;border:0;border-radius:6px;padding:6px 10px}
-header button:focus-visible,.chip:focus-visible{outline:2px solid var(--hi);outline-offset:2px}
+header{background:var(--ink);color:#fff;padding:8px 12px;display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px 8px;align-items:center}
+header h1{font-size:15px;margin:0;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+#objs{font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap} #phase{font-size:13px;opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+header button{font-size:13px;color:#fff;background:#3a4046;border:0;border-radius:6px;padding:7px 10px;white-space:nowrap}
+header button:disabled{opacity:.4} #go{background:var(--hi);color:#1f2326;font-weight:700}
 </style>
-<header><h1>Barbarossa map test</h1><span>22 June 1941</span><button id="fit" type="button">Whole map</button></header>
+<header><h1 id="date">22 Jun 1941</h1><span id="objs"></span><button id="fit" type="button">Map</button>
+<span id="phase">Move and attack</span><button id="undo" type="button" disabled>Undo moves</button><button id="go" type="button">End moves</button></header>
 <style>
 #wrap{flex:1;min-height:0;position:relative;background:var(--sea)}
 svg{width:100%;height:100%;display:block;touch-action:none;user-select:none;-webkit-user-select:none}
 .t{stroke:var(--line);stroke-width:1;vector-effect:non-scaling-stroke}
 .t.x{stroke:#d9d5cc;stroke-width:.5}
-.t.sel{stroke:#000;stroke-width:3}.t.nb{stroke:var(--hi);stroke-width:3}
+.t.oos{stroke:var(--sov);stroke-width:2.5;stroke-dasharray:5 4}
+.t.nb{stroke:var(--hi);stroke-width:4}.t.atk{stroke:var(--atk);stroke-width:4}.t.sel{stroke:#000;stroke-width:4}
 .lab{font-size:10px;fill:var(--ink);paint-order:stroke;stroke:#fff;stroke-width:2.5px;stroke-opacity:.6;pointer-events:none}
 .lab.obj{font-size:12px;font-weight:700}
-.cn{font-size:11px;font-weight:700;fill:#fff;pointer-events:none}
-g.c{pointer-events:none}
-#status{position:absolute;left:8px;top:8px;font-size:12px;background:rgba(255,255,255,.85);padding:4px 8px;border-radius:6px;font-variant-numeric:tabular-nums}
+.cn{font-size:11px;font-weight:700;fill:#fff} g.c{pointer-events:none}
+.cr{stroke:#fff;stroke-width:1}.atkc .cr{stroke:var(--hi);stroke-width:2.5}.cut .cr{stroke-dasharray:3 2}
+#toast{position:absolute;left:12px;right:12px;bottom:12px;background:var(--ink);color:#fff;font-size:14px;padding:10px 12px;border-radius:8px;text-align:center}
 </style>
-<div id="wrap"><svg id="map" role="img" aria-label="Game map"></svg><div id="status">Loading map</div></div>
+<div id="wrap"><svg id="map" role="img" aria-label="Game map"></svg><div id="toast" hidden></div></div>
 <style>
-#sheet{background:#fff;border-top:2px solid var(--ink);padding:12px 16px 16px;min-height:112px;max-height:38%;overflow:auto}
-#sheet h2{font-size:17px;margin:0 0 2px} #sheet p{margin:0 0 8px;font-size:13px;color:#555}
-.units{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:14px;margin-bottom:10px}
-.units b{font-variant-numeric:tabular-nums}
-.chips{display:flex;flex-wrap:wrap;gap:6px}
-.chip{font:inherit;font-size:13px;border:1px solid #bbb;background:var(--paper);border-radius:14px;padding:5px 10px;color:var(--ink)}
+#sheet{background:#fff;border-top:2px solid var(--ink);padding:10px 16px 14px;min-height:118px;max-height:40%;overflow:auto}
+#sheet h2,#card h2{font-size:17px;margin:0 0 2px} #sheet p,#card p{margin:0 0 8px;font-size:13px;color:#555}
+.units{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:14px;margin-bottom:8px} .units i{font-style:normal;color:#8a6d1f}
+.rows{display:flex;flex-direction:column;gap:6px;margin-bottom:8px}
+.row{display:grid;grid-template-columns:1fr 40px 44px 40px;align-items:center;gap:6px;font-size:15px}
+.row small{color:#777;font-size:12px;margin-left:4px} .q{text-align:center;font-variant-numeric:tabular-nums}
+.st{height:36px;border:1px solid #bbb;background:var(--paper);border-radius:8px;font-size:20px;line-height:1}
+.hint{font-size:12.5px!important}
 </style>
-<section id="sheet" aria-live="polite"><h2>Tap a territory</h2><p>Drag to pan. Pinch to zoom. Tapping shows the starting units and highlights the neighbours in yellow.</p></section>
+<section id="sheet" aria-live="polite"></section>
+<style>
+#modal{position:fixed;inset:0;background:rgba(20,22,24,.55);display:flex;align-items:flex-end;justify-content:center}
+#card{background:#fff;width:100%;max-width:520px;max-height:86%;overflow:auto;border-radius:14px 14px 0 0;padding:16px;box-sizing:border-box}
+.vs{display:grid;grid-template-columns:1fr 1fr;gap:10px;font-size:13.5px;margin:8px 0 10px} .vs small{color:#777}
+.row.air{margin-bottom:10px}
+.rounds{max-height:210px;overflow:auto;border-top:1px solid #ddd;border-bottom:1px solid #ddd;padding:8px 0;margin-bottom:10px}
+.rd{font-size:13px;margin-bottom:8px} .rd div{display:flex;flex-wrap:wrap;align-items:center;gap:3px;margin-top:3px} .rd span{margin-left:6px;color:#555}
+.die{font-style:normal;display:inline-block;width:20px;height:20px;line-height:20px;text-align:center;border:1px solid #bbb;border-radius:4px;font-size:12px;font-variant-numeric:tabular-nums;color:#888}
+.die.hit{background:var(--ink);border-color:var(--ink);color:#fff;font-weight:700}
+.res{font-size:15px!important;font-weight:700;color:var(--ink)!important}.res.won{color:#2f6b3a!important}.res.lost{color:var(--atk)!important}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+.btns button{flex:1;min-height:44px;border:1px solid #bbb;background:var(--paper);border-radius:10px;font-size:15px;padding:0 10px}
+.btns .pri{background:var(--ink);color:#fff;border-color:var(--ink);font-weight:700;flex:2}
+.log{margin:6px 0 10px;padding:0;list-style:none;font-size:14px} .log li{padding:7px 0 7px 12px;border-left:4px solid #bbb;margin-bottom:6px}
+.log .good{border-color:#2f6b3a}.log .bad{border-color:var(--atk)}.log .pocket{border-color:var(--hi)}
+</style>
+<div id="modal" hidden><div id="card" role="dialog" aria-modal="true"></div></div>
 </div>
 <script>
-const D=${JSON.stringify(data)};
-const FILL={G:'#a3a8ac',F:'#c3ccd6',R:'#d6c392',H:'#b9c4a3',S:'#e3b3a0',X:'#ebe8e1'};
-const OWN={G:'Germany',F:'Finland',R:'Romania',H:'Hungary',S:'Soviet Union'};
-const UN={i:['infantry','rifle'],a:['panzer','mechanized'],r:['Romanian infantry'],f:['Finnish infantry'],h:['Hungarian mobile'],air:['Luftwaffe']};
-const CC={G:'#3d4348',S:'#9b2c1f',r:'#8a6d1f',f:'#3f5f86',h:'#55702f'};
-const NS='http://www.w3.org/2000/svg', svg=document.getElementById('map');
-const el=(n,a,p)=>{const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);(p||svg).appendChild(e);return e;};
-const defs=el('defs',{}); const pat=el('pattern',{id:'marsh',width:8,height:8,patternUnits:'userSpaceOnUse'},defs); el('path',{d:'M0 6h5M4 2h4',stroke:'#5b7a5a','stroke-width':1},pat);
-const gT=el('g',{}), gR=el('g',{}), gL=el('g',{});
-const byName={}, paths={};
-D.T.forEach(t=>{ byName[t.n]=t; const p=el('path',{d:t.d,fill:FILL[t.o],'fill-rule':'evenodd','class':'t'+(t.o==='X'?' x':'')},gT); paths[t.n]=p; p.dataset.n=t.n;
-  if(t.f.includes('marsh')) el('path',{d:t.d,fill:'url(#marsh)','pointer-events':'none'},gT); });
-for(const k in D.rivers) el('path',{d:'M'+D.rivers[k].map(p=>p.join(',')).join('L'),fill:'none',stroke:'#4f86b5','stroke-width':2.5,opacity:.8,'pointer-events':'none'},gR);
-let pieces=0;
-D.T.forEach(t=>{ if(t.o==='X')return; const [x,y]=t.xy, obj=t.f.includes('obj');
-  const tx=el('text',{x,y:y-12,'text-anchor':'middle','class':'lab'+(obj?' obj':'')},gL); tx.textContent=(obj?'\\u2605 ':'')+t.n;
-  if(!t.u)return; const list=Object.keys(UN).filter(k=>t.u[k]); const side=t.o==='S'?'S':'G';
-  list.forEach((k,j)=>{ pieces+=t.u[k]; const g=el('g',{'class':'c',transform:'translate('+(x+(j-(list.length-1)/2)*24)+','+(y+2)+')'},gL);
-    const col=CC[k]||CC[side]; el('rect',{x:-11,y:-8,width:22,height:16,rx:2,fill:col,stroke:'#fff'},g);
-    if(k==='a'||k==='h') el('ellipse',{rx:7.5,ry:4.5,fill:'none',stroke:'#fff','stroke-width':1.2,opacity:.5},g);
-    else if(k==='air') el('path',{d:'M-7,0L7,0M0,-5L0,5',stroke:'#fff','stroke-width':1.2,opacity:.5},g);
-    else el('path',{d:'M-7,-5L7,5M-7,5L7,-5',stroke:'#fff','stroke-width':1.2,opacity:.5},g);
-    const n=el('text',{y:4,'text-anchor':'middle','class':'cn'},g); n.textContent=t.u[k]; }); });
-// view: pan and pinch by editing the viewBox
-let vb={x:0,y:0,w:D.W,h:D.H};
-const setVB=()=>svg.setAttribute('viewBox',vb.x+' '+vb.y+' '+vb.w+' '+vb.h);
-function fit(start){ const r=svg.getBoundingClientRect(); if(start){ // open on the border zone, where the action starts
-    const w=520,h=w*r.height/r.width; vb={x:60,y:560,w,h}; } else vb={x:0,y:0,w:D.W,h:D.H}; setVB(); }
-function toMap(cx,cy){ const r=svg.getBoundingClientRect(); const s=Math.max(vb.w/r.width,vb.h/r.height); // preserveAspectRatio meet
-  const ox=(r.width-vb.w/s)/2, oy=(r.height-vb.h/s)/2; return {x:vb.x+(cx-r.left-ox)*s,y:vb.y+(cy-r.top-oy)*s,s}; }
-const pts=new Map(); let moved=0, last=null, downT=null;
-svg.addEventListener('pointerdown',e=>{ svg.setPointerCapture(e.pointerId); pts.set(e.pointerId,{x:e.clientX,y:e.clientY}); if(pts.size===1){moved=0; downT=e.target;} last=null; });
-svg.addEventListener('pointermove',e=>{ if(!pts.has(e.pointerId))return; const prev=pts.get(e.pointerId); const cur={x:e.clientX,y:e.clientY};
-  if(pts.size===1){ const s=toMap(0,0).s; vb.x-=(cur.x-prev.x)*s; vb.y-=(cur.y-prev.y)*s; moved+=Math.abs(cur.x-prev.x)+Math.abs(cur.y-prev.y); }
-  pts.set(e.pointerId,cur);
-  if(pts.size===2){ const [a,b]=[...pts.values()]; const dist=Math.hypot(a.x-b.x,a.y-b.y), mid={x:(a.x+b.x)/2,y:(a.y+b.y)/2};
-    if(last){ const k=Math.min(Math.max(last.dist/dist,.5),2); const p=toMap(mid.x,mid.y); const nw=Math.min(Math.max(vb.w*k,160),D.W*1.6); const kk=nw/vb.w;
-      vb.x=p.x-(p.x-vb.x)*kk; vb.y=p.y-(p.y-vb.y)*kk; vb.w=nw; vb.h*=kk; const s=toMap(0,0).s; vb.x-=(mid.x-last.mid.x)*s; vb.y-=(mid.y-last.mid.y)*s; }
-    last={dist,mid}; moved+=10; }
-  setVB(); });
-const up=e=>{ if(!pts.has(e.pointerId))return; pts.delete(e.pointerId); last=null; if(pts.size===0&&moved<8&&downT&&downT.dataset&&downT.dataset.n) select(downT.dataset.n); };
-svg.addEventListener('pointerup',up); svg.addEventListener('pointercancel',e=>{pts.delete(e.pointerId);last=null;});
-svg.addEventListener('wheel',e=>{ e.preventDefault(); const k=e.deltaY>0?1.15:.87; const p=toMap(e.clientX,e.clientY); const nw=Math.min(Math.max(vb.w*k,160),D.W*1.6), kk=nw/vb.w; vb.x=p.x-(p.x-vb.x)*kk; vb.y=p.y-(p.y-vb.y)*kk; vb.w=nw; vb.h*=kk; setVB(); },{passive:false});
-const sheet=document.getElementById('sheet'); let sel=null;
-function select(n){ const t=byName[n]; if(!t||t.o==='X')return; for(const k in paths) paths[k].classList.remove('sel','nb');
-  sel=n; const nb=D.adj[n].filter(x=>byName[x].o!=='X'); nb.forEach(x=>{paths[x].classList.add('nb'); gT.appendChild(paths[x]);}); paths[n].classList.add('sel'); gT.appendChild(paths[n]);
-  const side=t.o==='S'?1:0; let h='<h2>'+n+'</h2><p>'+OWN[t.o]+(t.f.includes('obj')?' \\u00b7 objective city':'')+(t.f.includes('src')?' \\u00b7 supply source':'')+(t.f.includes('marsh')?' \\u00b7 marsh, infantry only':'')+'</p><div class="units">';
-  if(t.u){ for(const k in UN) if(t.u[k]) h+='<span><b>'+t.u[k]+'</b> '+(UN[k][side]||UN[k][0])+'</span>'; } else h+='<span>No units at start</span>';
-  h+='</div><div class="chips">'+nb.map(x=>'<button type="button" class="chip" data-n="'+x+'">'+x+'</button>').join('')+'</div>'; sheet.innerHTML=h; }
-sheet.addEventListener('click',e=>{ const n=e.target.dataset&&e.target.dataset.n; if(n){ select(n); const t=byName[n]; vb.x=t.xy[0]-vb.w/2; vb.y=t.xy[1]-vb.h/2; setVB(); } });
-document.getElementById('fit').addEventListener('click',()=>fit(false));
-fit(true); window.addEventListener('resize',()=>setVB());
-document.getElementById('status').textContent=D.T.filter(t=>t.o!=='X').length+' territories \\u00b7 '+pieces+' pieces \\u00b7 loaded';
+window.D=${JSON.stringify(data)};
+</script>
+<script>
+${fs.readFileSync(here+'game.js','utf8')}
+</script>
+<script>
+${fs.readFileSync(here+'ui.js','utf8')}
 </script></body></html>`;
-fs.writeFileSync('index.html',html); console.log('bytes',html.length);
+fs.writeFileSync(here+'../index.html',html); console.log('bytes',html.length);

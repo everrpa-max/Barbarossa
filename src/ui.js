@@ -27,7 +27,7 @@
   });
 
   // ---- game state ----
-  let S = G.newGame(D), undoTxt = G.snapshot(S), sel = null, pick = {}, battle = null;
+  let S = G.newGame(D), undo = [], sel = null, pick = {}, battle = null;
   const groups = (us) => { const g = {}; for (const u of us) (g[u.type] = g[u.type] || []).push(u); return G.ORDER.filter((k) => g[k]).map((k) => [k, g[k]]); };
 
   function counter(x, y, type, us, cls) {
@@ -60,7 +60,8 @@
     const nb = Object.keys(S.battles).length, mv = S.phase === 'move1' || S.phase === 'move2';
     $('phase').textContent = S.phase === 'move1' ? 'Move and attack' : S.phase === 'move2' ? 'Panzer exploitation' : 'Battles';
     $('go').textContent = nb ? 'Fight ' + nb + (nb > 1 ? ' battles' : ' battle') : S.phase === 'move1' ? 'End moves' : 'End turn';
-    $('undo').disabled = !mv || G.snapshot(S) === undoTxt;
+    $('undo').disabled = !mv || !undo.length;
+    $('undo').textContent = undo.length > 1 ? 'Undo (' + undo.length + ')' : 'Undo';
   }
 
   // ---- selection and movement ----
@@ -80,7 +81,7 @@
     if (!by[n] || by[n].o === 'X') return;
     if (sel && n !== sel && (S.phase === 'move1' || S.phase === 'move2')) {
       const dest = destinations();
-      if (dest[n]) { G.move(S, D, sel, n, pickedIds()); select(dest[n] === 'move' && S.ctrl[n] === 'A' && G.movable(S, D, n).length ? n : sel); return; }
+      if (dest[n]) { undo.push({ txt: G.snapshot(S), sel }); G.move(S, D, sel, n, pickedIds()); select(dest[n] === 'move' && S.ctrl[n] === 'A' && G.movable(S, D, n).length ? n : sel); return; }
     }
     select(n);
   }
@@ -110,9 +111,9 @@
     const k = b.dataset.k, max = G.movable(S, D, sel).filter((u) => u.type === k).length;
     pick[k] = Math.min(max, Math.max(0, (pick[k] || 0) + +b.dataset.d)); sheet(); draw();
   });
-  $('undo').addEventListener('click', () => { S = G.restore(undoTxt); select(null); });
+  $('undo').addEventListener('click', () => { const u = undo.pop(); if (!u) return; S = G.restore(u.txt); select(u.sel); });
   $('go').addEventListener('click', () => {
-    if (S.phase === 'move1' || S.phase === 'move2') G.nextPhase(S);
+    if (S.phase === 'move1' || S.phase === 'move2') { G.nextPhase(S); undo = []; }
     select(null); advance();
   });
   function advance() {
@@ -120,7 +121,7 @@
       const next = Object.keys(S.battles)[0];
       if (next) return openBattle(next);
       G.nextPhase(S);
-      if (S.phase === 'move2') { undoTxt = G.snapshot(S); toast('Panzers that won may now advance one more territory.'); select(null); return; }
+      if (S.phase === 'move2') { undo = []; toast('Panzers that won may now advance one more territory.'); select(null); return; }
     }
     if (S.phase === 'soviet') return sovietTurn();
   }
@@ -148,7 +149,7 @@
   }
   $('card').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
-    if (b.id === 'snext') { $('modal').hidden = true; G.newTurn(S, D); undoTxt = G.snapshot(S); return select(null); }
+    if (b.id === 'snext') { $('modal').hidden = true; G.newTurn(S, D); undo = []; return select(null); }
     if (!battle) return;
     if (b.dataset.a) { const d = +b.dataset.a; if (d > 0 && battle.air.length < battle.avail.length) battle.air.push(battle.avail[battle.air.length]); if (d < 0) battle.air.pop(); return paintBattle(); }
     if (b.id === 'broll') { round(); if (battle.over) G.endBattle(S, battle); draw(); return paintBattle(); }

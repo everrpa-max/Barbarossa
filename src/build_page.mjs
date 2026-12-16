@@ -26,7 +26,7 @@ header button{font-size:13px;color:#fff;background:#3a4046;border:0;border-radiu
 header button:disabled{opacity:.4} #go{background:var(--hi);color:#1f2326;font-weight:700}
 </style>
 <header><h1 id="date">22 Jun 1941</h1><span id="objs"></span><button id="fit" type="button">Map</button>
-<span id="phase">Move and attack</span><button id="undo" type="button" disabled>Undo moves</button><button id="go" type="button">End moves</button></header>
+<span id="phase">Move and attack</span><button id="undo" type="button" disabled>Undo</button><button id="go" type="button">End moves</button></header>
 <style>
 #wrap{flex:1;min-height:0;position:relative;background:var(--sea)}
 svg{width:100%;height:100%;display:block;touch-action:none;user-select:none;-webkit-user-select:none}

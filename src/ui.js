@@ -46,14 +46,20 @@
   }
   function draw() {
     while (gU.firstChild) gU.removeChild(gU.firstChild);
-    const dest = sel ? destinations() : {};
+    const dest = sel ? destinations() : {}, mvPhase = S.phase === 'move1' || S.phase === 'move2';
     for (const t of D.T) {
       if (t.o === 'X') continue;
       const p = paths[t.n], axis = S.ctrl[t.n] === 'A', us = S.units[t.n];
       p.setAttribute('fill', axis ? (t.o === 'S' ? '#b9bdc1' : FILL[t.o]) : FILL.S);
       p.setAttribute('class', 't' + (t.n === sel ? ' sel' : '') + (dest[t.n] ? (dest[t.n] === 'attack' ? ' atk' : ' nb') : '') + (us.some((u) => u.oos) ? ' oos' : ''));
-      const g = groups(us), [x, y] = t.xy;
-      g.forEach(([k, list], j) => counter(x + (j - (g.length - 1) / 2) * 24, y + 2, k, list, list.some((u) => u.oos) ? 'cut' : ''));
+      const [x, y] = t.xy, g = [];
+      const free = mvPhase && axis ? new Set(G.movable(S, D, t.n).map((u) => u.id)) : null;
+      for (const [k, list] of groups(us)) {
+        if (!free || T[k].side !== 'A') { g.push([k, list, '']); continue; }
+        const can = list.filter((u) => free.has(u.id)), not = list.filter((u) => !free.has(u.id));
+        if (can.length) g.push([k, can, 'free']); if (not.length) g.push([k, not, 'spent']);
+      }
+      g.forEach(([k, list, st], j) => counter(x + (j - (g.length - 1) / 2) * 24, y + 2, k, list, (list.some((u) => u.oos) ? 'cut ' : '') + st));
       const b = S.battles[t.n];
       if (b) { const ga = groups(b); ga.forEach(([k, list], j) => counter(x + (j - (ga.length - 1) / 2) * 24, y + 21, k, list, 'atkc')); }
     }
@@ -78,6 +84,10 @@
       out[to] = S.ctrl[to] !== 'A' && G.enemyUnits(S, to, 'A').length ? 'attack' : 'move';
     return out;
   }
+  const ready = () => D.T.filter((t) => t.o !== 'X' && S.ctrl[t.n] === 'A' && G.movable(S, D, t.n).some((u) => !T[u.type].air)).map((t) => t.n);
+  const readyCount = () => ready().reduce((a, n) => a + G.movable(S, D, n).filter((u) => !T[u.type].air).length, 0);
+  function nextReady() { const r = ready(); if (!r.length) return; const n = r[(r.indexOf(sel) + 1) % r.length]; vb.x = by[n].xy[0] - vb.w / 2; vb.y = by[n].xy[1] - vb.h / 2; setVB(); select(n); }
+  const nextBtn = () => { const mv = S.phase === 'move1' || S.phase === 'move2', c = mv ? readyCount() : 0; return mv ? '<button type="button" class="next" id="next"' + (c ? '' : ' disabled') + '>' + (c ? 'Next units to move \u2192 <small>' + c + ' piece' + (c === 1 ? '' : 's') + ' left</small>' : 'All units have moved') + '</button>' : ''; };
   function select(n) {
     sel = n; pick = {};
     if (n && (S.phase === 'move1' || S.phase === 'move2')) for (const [k, list] of groups(G.movable(S, D, n))) pick[k] = T[k].air ? 0 : list.length;
@@ -94,7 +104,7 @@
   const unitLine = (s, us) => groups(us).map(([k, list]) => { const dmg = list.filter((u) => u.steps < T[k].steps).length; return '<span><b>' + list.length + '</b> ' + T[k].n.toLowerCase() + (dmg ? ' <i>(' + dmg + ' damaged)</i>' : '') + '</span>'; }).join('');
   function sheet() {
     const box = $('sheet');
-    if (!sel) { box.innerHTML = '<h2>Turn ' + S.turn + '</h2><p>Tap one of your territories, choose units, then tap a highlighted neighbour. Yellow is a move, red is an attack. Your game saves on this device as you play.</p><button type="button" class="link" id="newgame">' + (wipe ? 'Tap again to erase this game and restart' : 'Start a new game') + '</button>'; return; }
+    if (!sel) { box.innerHTML = '<h2>Turn ' + S.turn + '</h2><p>Tap one of your territories, choose units, then tap a highlighted neighbour. Yellow is a move, red is an attack. Bright counters can still move; faded ones are done. Your game saves on this device as you play.</p>' + nextBtn() + '<button type="button" class="link" id="newgame">' + (wipe ? 'Tap again to erase this game and restart' : 'Start a new game') + '</button>'; return; }
     wipe = false;
     const t = by[sel], us = S.units[sel], mv = S.phase === 'move1' || S.phase === 'move2', own = S.ctrl[sel] === 'A';
     const tags = [own ? (t.o === 'S' ? 'Captured' : OWN[t.o]) : 'Soviet Union'];
@@ -110,10 +120,12 @@
       h += '<div class="units">' + (us.length ? unitLine(S, us) : '<span>No units here</span>') + '</div>';
       if (own && mv && us.length) { const u = us[0], why = G.nbrs(D, sel).map((to) => G.blocked(S, D, u, sel, to)).find((x) => x && x !== 'Not adjacent'); if (why) h += '<p class="hint">' + why + '.</p>'; }
     }
+    h += nextBtn();
     if (S.battles[sel]) h += '<p class="hint"><b>Attacking with:</b> ' + unitLine(S, S.battles[sel]).replace(/<\/?span>/g, ' ') + '</p>';
     box.innerHTML = h;
   }
   $('sheet').addEventListener('click', (e) => {
+    if (e.target.closest('#next')) return nextReady();
     if (e.target.id === 'newgame') { if (!wipe) { wipe = true; return sheet(); } wipe = false; S = G.newGame(D); undo = []; return select(null); }
     const b = e.target.closest('.st'); if (!b) return;
     const k = b.dataset.k, max = G.movable(S, D, sel).filter((u) => u.type === k).length;

@@ -17,6 +17,7 @@
   const LATE = ['Iasi', 'Galati', 'Hungary', 'Helsinki', 'Finnish Karelia', 'Kajaani']; // fronts that open on turn 2
   const FIN_OK = ['Helsinki', 'Finnish Karelia', 'Kajaani', 'Vyborg', 'Petrozavodsk', 'Medvezhyegorsk'];
   const SURRENDER = 0.67;
+  const FUEL_START = 60, FUEL_IN = 14, FUEL_CAP = 80, WEAR_MAX = 10, WEAR_REST = 3, FORAGE_TURNS = 2;
   // historical arrivals until the production layer replaces the Axis side
   const AX_REINF = { 2: [['G_inf', 2, 'Warsaw']], 3: [['G_inf', 1, 'Warsaw'], ['G_inf', 1, 'Lublin']], 4: [['G_inf', 1, 'East Prussia'], ['G_inf', 1, 'Lublin'], ['I_inf', 1, 'Iasi']], 7: [['G_pz', 1, 'Warsaw']] };
   const SOV_RIFLE = { 1: 4, 2: 8, 3: 8, 4: 7, 5: 7, 6: 7, 7: 1, 8: 1, 9: 3, 10: 3, 11: 3, 12: 3, 13: 3, 14: 3 }; // new armies at about 1.5 pieces each
@@ -34,16 +35,18 @@
   const d6 = () => 1 + Math.floor(rng() * 6);
 
   function newGame(D) {
-    const s = { turn: 1, phase: 'move1', ctrl: {}, units: {}, battles: {}, uid: 1, lost: { A: 0, S: 0, surr: 0 } };
+    const s = { turn: 1, phase: 'move1', ctrl: {}, units: {}, battles: {}, uid: 1, lost: { A: 0, S: 0, surr: 0 }, fuel: FUEL_START, rail: {}, cap: {}, railLeft: 3 };
     for (const t of D.T) {
       if (t.o === 'X') continue;
       s.ctrl[t.n] = t.o === 'S' ? 'S' : 'A';
+      if (t.o !== 'S') s.rail[t.n] = true;
       s.units[t.n] = [];
       for (const k in t.u || {}) {
         const type = t.o === 'S' ? (k === 'a' ? 'S_mech' : 'S_rifle') : SETUP_MAP[k];
         for (let i = 0; i < t.u[k]; i++) s.units[t.n].push(mkUnit(s, type, LATE.includes(t.n)));
       }
     }
+    s.railBase = Object.keys(s.rail);
     return s;
   }
   function mkUnit(s, type, frozen) {
@@ -61,6 +64,7 @@
     let v = T[mode];
     if (!T.air && u.steps < T.steps) v -= 1;
     if (u.oos) v -= 1;
+    else if (u.strained && mode === 'a') v -= 1; // beyond comfortable reach of the railhead
     if (T.side === 'S' && s.turn === 1) v -= 1; // surprise
     if (mode === 'a' && T.side === 'A' && T.nat !== 'F' && weather(s.turn) === 'winter') v -= 1; // not equipped for the cold
     return Math.max(0, v);
@@ -76,8 +80,11 @@
     if (T.nat === 'F' && !FIN_OK.includes(to)) return 'Finnish units stop at their old border';
     if (T.armor && info(D)[to].f.includes('marsh')) return 'Armor cannot enter the marshes';
     if (T.air && s.ctrl[to] !== 'A') return 'Air units only rebase to friendly territory';
+    if (fuelCost(u) > s.fuel) return 'Not enough fuel';
     return null;
   }
+  // fuel per territory entered: armor and aircraft only, doubled when the unit has outrun its supply
+  function fuelCost(u) { const T = TYPES[u.type]; return T.armor || T.air ? (u.oos || u.strained ? 2 : 1) : 0; }
   function movable(s, D, from) {
     return s.units[from].filter((u) => sideOf(u) === 'A' && u.steps > 0 && nbrs(D, from).some((to) => !blocked(s, D, u, from, to)));
   }
@@ -86,9 +93,10 @@
     for (const u of s.units[from].slice()) {
       if (!ids.includes(u.id) || blocked(s, D, u, from, to)) continue;
       s.units[from].splice(s.units[from].indexOf(u), 1);
+      s.fuel -= fuelCost(u); u.moved = true; if (TYPES[u.type].armor) u.wear = (u.wear || 0) + (s.phase === 'move2' ? 2 : 1);
       if (s.ctrl[to] === 'A') { u.mp -= 1; if (TYPES[u.type].air) u.rebased = true; s.units[to].push(u); }
       else if (enemyUnits(s, to, 'A').length) { u.mp = 0; u.from = from; (s.battles[to] = s.battles[to] || []).push(u); }
-      else { u.mp -= 1; s.ctrl[to] = 'A'; s.units[to].push(u); }
+      else { u.mp -= 1; s.ctrl[to] = 'A'; s.cap[to] = s.turn; s.units[to].push(u); }
       moved.push(u.id);
     }
     return moved;
@@ -111,7 +119,7 @@
     const out = [];
     for (const n in s.units) {
       if (s.ctrl[n] !== 'A' || dist(D, n, target, 2) > 2) continue;
-      for (const u of s.units[n]) if (TYPES[u.type].air && !u.used && !u.rebased && !u.frozen) out.push({ u, base: n });
+      for (const u of s.units[n]) if (TYPES[u.type].air && !u.used && !u.rebased && !u.frozen && !u.oos) out.push({ u, base: n });
     }
     return out;
   }
@@ -150,9 +158,10 @@
     if (b.result === 'won') {
       for (const u of s.units[b.target].slice()) if (sideOf(u) !== b.attSide) displace(s, b.target, u); // e.g. air caught on the ground
       s.ctrl[b.target] = b.attSide;
+      if (b.attSide === 'A') s.cap[b.target] = s.turn; else delete s.rail[b.target];
       for (const u of alive) { if (b.attSide === 'A' && s.phase === 'combat1' && TYPES[u.type].armor) u.exploit = true; delete u.from; s.units[b.target].push(u); }
     } else for (const u of alive) { const home = u.from; delete u.from; s.units[home].push(u); }
-    for (const x of b.air) x.u.used = true;
+    for (const x of b.air) { x.u.used = true; s.fuel = Math.max(0, s.fuel - 1); }
     delete s.battles[b.target];
     return b.result;
   }
@@ -163,7 +172,7 @@
     else if (s.phase === 'combat1') {
       let any = false;
       const mud = weather(s.turn) === 'mud';
-      for (const n in s.units) for (const u of s.units[n]) { if (sideOf(u) !== 'A') continue; if (mud) delete u.exploit; u.mp = u.exploit ? 1 : 0; any = any || !!u.exploit; }
+      for (const n in s.units) for (const u of s.units[n]) { if (sideOf(u) !== 'A') continue; if (mud || u.strained || u.oos) delete u.exploit; u.mp = u.exploit ? 1 : 0; any = any || !!u.exploit; }
       s.phase = any ? 'move2' : 'soviet';
     } else if (s.phase === 'move2') s.phase = Object.keys(s.battles).length ? 'combat2' : 'soviet';
     else if (s.phase === 'combat2') s.phase = 'soviet';
@@ -177,6 +186,20 @@
     while (q.length) { const t = q.shift(); for (const n of nbrs(D, t)) if (s.ctrl[n] === side && !ok.has(n)) { ok.add(n); q.push(n); } }
     return ok;
   }
+  // ---- Axis logistics: converted rail, supply reach, fuel and wear ----
+  function supplyInfo(s, D) {
+    const net = new Set(), q = [];
+    for (const t of D.T) if (t.o !== 'X' && t.o !== 'S' && t.f.includes('src') && s.ctrl[t.n] === 'A' && s.rail[t.n]) { net.add(t.n); q.push(t.n); }
+    while (q.length) { const t = q.shift(); for (const n of nbrs(D, t)) if (s.ctrl[n] === 'A' && s.rail[n] && !net.has(n)) { net.add(n); q.push(n); } }
+    const dist = {}, q2 = []; for (const n of net) { dist[n] = 0; q2.push(n); }
+    while (q2.length) { const t = q2.shift(); for (const n of nbrs(D, t)) if (s.ctrl[n] === 'A' && dist[n] === undefined) { dist[n] = dist[t] + 1; q2.push(n); } }
+    const R = weather(s.turn) === 'mud' ? 1 : 2, level = {};
+    for (const n in s.ctrl) if (s.ctrl[n] === 'A') level[n] = dist[n] === undefined ? 'out' : dist[n] <= R ? 'full' : dist[n] === R + 1 ? 'strained' : 'out';
+    return { net, dist, level, range: R };
+  }
+  // one territory per axis per turn: a conversion must touch the network as it stood when the turn began
+  const canConvert = (s, D, n) => s.phase === 'move1' && s.railLeft > 0 && s.ctrl[n] === 'A' && !s.rail[n] && nbrs(D, n).some((x) => (s.railBase || []).includes(x) && s.rail[x] && s.ctrl[x] === 'A');
+  function convert(s, D, n) { if (!canConvert(s, D, n)) return false; s.rail[n] = true; s.railLeft--; return true; }
   function pockets(s, D, side) {
     const sup = supplied(s, D, side), seen = new Set(), out = [];
     for (const n in s.ctrl) {
@@ -314,7 +337,7 @@
         const pickU = best.force.find(([u]) => !TYPES[u.type].armor) || best.force[0], [u, from] = pickU;
         s.units[from].splice(s.units[from].indexOf(u), 1); u.acted = true;
         for (const a of s.units[T].slice()) displace(s, T, a);
-        s.units[T].push(u); s.ctrl[T] = 'S';
+        s.units[T].push(u); s.ctrl[T] = 'S'; delete s.rail[T];
         log.push({ k: 'bad', text: 'Soviet troops reoccupy unguarded ' + T + ' to ' + best.why + '.' });
         continue;
       }
@@ -361,13 +384,22 @@
   }
   function newTurn(s, D) {
     s.turn++; s.phase = 'move1'; s.battles = {};
-    const sup = supplied(s, D, 'A'), mud = weather(s.turn) === 'mud';
+    const mud = weather(s.turn) === 'mud', w = weather(s.turn), info2 = supplyInfo(s, D);
+    s.fuel = Math.min(FUEL_CAP, (s.fuel || 0) + FUEL_IN); s.railLeft = w === 'clear' ? 3 : 2;
+    const log = { worn: 0, strained: 0, out: 0 };
     for (const n in s.units) for (const u of s.units[n]) {
       if (sideOf(u) !== 'A') continue;
-      u.mp = mud && TYPES[u.type].armor ? 1 : TYPES[u.type].m; delete u.exploit; delete u.used; delete u.rebased; delete u.frozen;
-      if (sup.has(n)) delete u.oos; else u.oos = true;
+      const T = TYPES[u.type]; let lvl = info2.level[n] || 'out';
+      if (lvl !== 'full' && !T.armor && !T.air && s.cap[n] !== undefined && s.turn - s.cap[n] <= FORAGE_TURNS) lvl = 'full'; // living off newly taken land
+      delete u.oos; delete u.strained; if (lvl === 'out') { u.oos = true; log.out++; } else if (lvl === 'strained') { u.strained = true; log.strained++; }
+      if (T.armor) {
+        if (!u.moved && lvl === 'full') u.wear = Math.max(0, (u.wear || 0) - WEAR_REST);
+        if ((u.wear || 0) >= WEAR_MAX) { u.wear -= WEAR_MAX; if (u.steps > 1) { u.steps--; log.worn++; } }
+      }
+      u.mp = (mud || u.oos) && T.armor ? 1 : T.m; delete u.moved; delete u.exploit; delete u.used; delete u.rebased; delete u.frozen;
     }
-    const report = { weather: weather(s.turn), changed: weather(s.turn) !== weather(s.turn - 1), arrivals: [] };
+    s.railBase = [...supplyInfo(s, D).net];
+    const report = { weather: weather(s.turn), changed: weather(s.turn) !== weather(s.turn - 1), arrivals: [], fuel: s.fuel, worn: log.worn, strained: log.strained, out: log.out };
     for (const [type, n, where] of AX_REINF[s.turn] || []) {
       const at = s.ctrl[where] === 'A' ? where : D.T.find((t) => t.o !== 'S' && t.o !== 'X' && t.f.includes('src') && s.ctrl[t.n] === 'A');
       const name = at && (at.n || at); if (!name) continue;
@@ -376,12 +408,13 @@
     }
     return report;
   }
+  function migrate(s, D) { if (!s.rail) { s.rail = {}; for (const t of D.T) if (t.o !== 'X' && t.o !== 'S') s.rail[t.n] = true; s.cap = {}; s.fuel = FUEL_START; s.railLeft = 3; } if (!s.railBase) s.railBase = [...supplyInfo(s, D).net]; return s; }
   function dateOf(turn) {
     const d = turnDate(turn);
     return d.getUTCDate() + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getUTCMonth()] + ' ' + d.getUTCFullYear();
   }
   const objectives = (s, D) => { const o = D.T.filter((t) => t.f.includes('obj')); return { held: o.filter((t) => s.ctrl[t.n] === 'A').length, total: o.length }; };
 
-  const api = { TYPES, ORDER, FIN_OK, newGame, nbrs, sideOf, ground, enemyUnits, val, blocked, movable, move, snapshot, restore, airInRange, startBattle, rollRound, endBattle, nextPhase, supplied, pockets, sovietPhase, newTurn, dateOf, objectives, weather, frontDist, setRng: (f) => (rng = f) };
+  const api = { TYPES, ORDER, FIN_OK, newGame, nbrs, sideOf, ground, enemyUnits, val, blocked, movable, move, snapshot, restore, airInRange, startBattle, rollRound, endBattle, nextPhase, supplied, pockets, sovietPhase, newTurn, dateOf, objectives, weather, frontDist, supplyInfo, canConvert, convert, migrate, fuelCost, FUEL_IN, WEAR_MAX, setRng: (f) => (rng = f) };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Game = api;
 })(typeof window !== 'undefined' ? window : globalThis);

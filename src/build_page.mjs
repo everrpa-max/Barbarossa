@@ -38,6 +38,9 @@ svg{width:100%;height:100%;display:block;touch-action:none;user-select:none;-web
 .lab{font-size:10px;fill:var(--ink);paint-order:stroke;stroke:#fff;stroke-width:2.5px;stroke-opacity:.6;pointer-events:none}
 .lab.obj{font-size:12px;font-weight:700}
 .cn{font-size:11px;font-weight:700;fill:#fff} g.c{pointer-events:none}
+.rl1{stroke:#1f2326;stroke-width:3.2;fill:none;pointer-events:none}.rl2{stroke:#fff;stroke-width:1.6;stroke-dasharray:5 5;fill:none;pointer-events:none}
+.t.conv{stroke:#1f2326;stroke-width:2.5;stroke-dasharray:2 4}
+.strain .cr{stroke:var(--hi);stroke-dasharray:3 2}
 .cr{stroke:#fff;stroke-width:1}.free .cr{stroke-width:2}.spent{opacity:.42}.atkc .cr{stroke:var(--hi);stroke-width:2.5}.cut .cr{stroke-dasharray:3 2}
 #toast{position:absolute;left:12px;right:12px;bottom:12px;background:var(--ink);color:#fff;font-size:14px;padding:10px 12px;border-radius:8px;text-align:center}
 </style>
@@ -51,7 +54,7 @@ svg{width:100%;height:100%;display:block;touch-action:none;user-select:none;-web
 .row small{color:#777;font-size:12px;margin-left:4px} .q{text-align:center;font-variant-numeric:tabular-nums}
 .st{height:36px;border:1px solid #bbb;background:var(--paper);border-radius:8px;font-size:20px;line-height:1}
 .hint{font-size:12.5px!important}
-.next{display:block;width:100%;min-height:40px;margin:2px 0 8px;border:1px solid var(--ink);background:var(--ink);color:#fff;border-radius:10px;font-size:14px;font-weight:700}.next small{font-weight:400;opacity:.8;margin-left:6px}.next:disabled{background:var(--paper);color:#777;border-color:#ccc;font-weight:400}
+.next{display:block;width:100%;min-height:40px;margin:2px 0 8px;border:1px solid var(--ink);background:var(--ink);color:#fff;border-radius:10px;font-size:14px;font-weight:700}.next small{font-weight:400;opacity:.8;margin-left:6px}.next.alt{background:#fff;color:var(--ink)}.next:disabled{background:var(--paper);color:#777;border-color:#ccc;font-weight:400}
 </style>
 <section id="sheet" aria-live="polite"></section>
 <style>

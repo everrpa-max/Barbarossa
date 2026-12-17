@@ -15,7 +15,7 @@
   // ---- static map ----
   const defs = el('defs', {}), pat = el('pattern', { id: 'marsh', width: 8, height: 8, patternUnits: 'userSpaceOnUse' }, defs);
   el('path', { d: 'M0 6h5M4 2h4', stroke: '#5b7a5a', 'stroke-width': 1 }, pat);
-  const gT = el('g', {}), gM = el('g', {}), gR = el('g', {}), gN = el('g', {}), gU = el('g', {});
+  const gT = el('g', {}), gM = el('g', {}), gR = el('g', {}), gL = el('g', {}), gN = el('g', {}), gU = el('g', {});
   const paths = {};
   D.T.forEach((t) => {
     const p = el('path', { d: t.d, fill: FILL[t.o], 'fill-rule': 'evenodd', class: 't' + (t.o === 'X' ? ' x' : '') }, gT);
@@ -31,7 +31,7 @@
 
   // ---- game state ----
   let S = load() || G.newGame(D), undo = [], sel = null, pick = {}, battle = null, wipe = false;
-  function load() { try { const o = JSON.parse(localStorage.getItem(KEY) || 'null'); return o && o.ctrl && o.units && o.ctrl.Moscow ? o : null; } catch (e) { return null; } }
+  function load() { try { const o = JSON.parse(localStorage.getItem(KEY) || 'null'); return o && o.ctrl && o.units && o.ctrl.Moscow ? G.migrate(o, D) : null; } catch (e) { return null; } }
   function save() { if (battle || S.phase === 'soviet') return; try { localStorage.setItem(KEY, G.snapshot(S)); } catch (e) {} }
   const groups = (us) => { const g = {}; for (const u of us) (g[u.type] = g[u.type] || []).push(u); return G.ORDER.filter((k) => g[k]).map((k) => [k, g[k]]); };
 
@@ -46,12 +46,15 @@
   }
   function draw() {
     while (gU.firstChild) gU.removeChild(gU.firstChild);
+    while (gL.firstChild) gL.removeChild(gL.firstChild);
+    const sup = G.supplyInfo(S, D), seenE = {};
+    for (const a of sup.net) { if (by[a].o !== 'S') continue; for (const b of G.nbrs(D, a)) { if (!sup.net.has(b) || seenE[b + '|' + a]) continue; seenE[a + '|' + b] = 1; const A = by[a].xy, B = by[b].xy; el('path', { d: 'M' + A + 'L' + B, class: 'rl1' }, gL); el('path', { d: 'M' + A + 'L' + B, class: 'rl2' }, gL); } }
     const dest = sel ? destinations() : {}, mvPhase = S.phase === 'move1' || S.phase === 'move2';
     for (const t of D.T) {
       if (t.o === 'X') continue;
       const p = paths[t.n], axis = S.ctrl[t.n] === 'A', us = S.units[t.n];
       p.setAttribute('fill', axis ? (t.o === 'S' ? '#b9bdc1' : FILL[t.o]) : FILL.S);
-      p.setAttribute('class', 't' + (t.n === sel ? ' sel' : '') + (dest[t.n] ? (dest[t.n] === 'attack' ? ' atk' : ' nb') : '') + (us.some((u) => u.oos) ? ' oos' : ''));
+      p.setAttribute('class', 't' + (t.n === sel ? ' sel' : '') + (dest[t.n] ? (dest[t.n] === 'attack' ? ' atk' : ' nb') : '') + (us.some((u) => u.oos) ? ' oos' : '') + (mvPhase && G.canConvert(S, D, t.n) ? ' conv' : ''));
       const [x, y] = t.xy, g = [];
       const free = mvPhase && axis ? new Set(G.movable(S, D, t.n).map((u) => u.id)) : null;
       for (const [k, list] of groups(us)) {
@@ -59,7 +62,7 @@
         const can = list.filter((u) => free.has(u.id)), not = list.filter((u) => !free.has(u.id));
         if (can.length) g.push([k, can, 'free']); if (not.length) g.push([k, not, 'spent']);
       }
-      g.forEach(([k, list, st], j) => counter(x + (j - (g.length - 1) / 2) * 24, y + 2, k, list, (list.some((u) => u.oos) ? 'cut ' : '') + st));
+      g.forEach(([k, list, st], j) => counter(x + (j - (g.length - 1) / 2) * 24, y + 2, k, list, (list.some((u) => u.oos) ? 'cut ' : list.some((u) => u.strained) ? 'strain ' : '') + st));
       const b = S.battles[t.n];
       if (b) { const ga = groups(b); ga.forEach(([k, list], j) => counter(x + (j - (ga.length - 1) / 2) * 24, y + 21, k, list, 'atkc')); }
     }
@@ -69,7 +72,7 @@
     $('date').textContent = G.dateOf(S.turn) + ' · ' + WX[G.weather(S.turn)];
     $('objs').textContent = '★ ' + o.held + '/' + o.total;
     const nb = Object.keys(S.battles).length, mv = S.phase === 'move1' || S.phase === 'move2';
-    $('phase').textContent = S.phase === 'move1' ? 'Move and attack' : S.phase === 'move2' ? 'Panzer exploitation' : 'Battles';
+    $('phase').textContent = (S.phase === 'move1' ? 'Move' : S.phase === 'move2' ? 'Exploit' : 'Battles') + ' · Fuel ' + S.fuel;
     $('go').textContent = nb ? 'Fight ' + nb + (nb > 1 ? ' battles' : ' battle') : S.phase === 'move1' ? 'End moves' : 'End turn';
     save();
     $('undo').disabled = !mv || !undo.length;
@@ -101,31 +104,36 @@
     }
     select(n);
   }
-  const unitLine = (s, us) => groups(us).map(([k, list]) => { const dmg = list.filter((u) => u.steps < T[k].steps).length; return '<span><b>' + list.length + '</b> ' + T[k].n.toLowerCase() + (dmg ? ' <i>(' + dmg + ' damaged)</i>' : '') + '</span>'; }).join('');
+  const unitLine = (s, us) => groups(us).map(([k, list]) => { const dmg = list.filter((u) => u.steps < T[k].steps).length; return '<span><b>' + list.length + '</b> ' + T[k].n.toLowerCase() + (dmg ? ' <i>(' + dmg + ' damaged)</i>' : '') + (T[k].armor && T[k].side === 'A' ? ' <small>wear ' + Math.max(...list.map((u) => u.wear || 0)) + '/' + G.WEAR_MAX + '</small>' : '') + '</span>'; }).join('');
   function sheet() {
     const box = $('sheet');
-    if (!sel) { box.innerHTML = '<h2>Turn ' + S.turn + '</h2><p>Tap one of your territories, choose units, then tap a highlighted neighbour. Yellow is a move, red is an attack. Bright counters can still move; faded ones are done. Your game saves on this device as you play.</p>' + nextBtn() + '<button type="button" class="link" id="newgame">' + (wipe ? 'Tap again to erase this game and restart' : 'Start a new game') + '</button>'; return; }
+    const sup = G.supplyInfo(S, D);
+    if (!sel) { box.innerHTML = '<h2>Turn ' + S.turn + '</h2><p>Tap one of your territories, choose units, then tap a highlighted neighbour. Yellow is a move, red is an attack. Bright counters can still move; faded ones are done. Your game saves on this device as you play.</p><p class="hint"><b>Fuel ' + S.fuel + '</b> (+' + G.FUEL_IN + ' a turn): panzers and aircraft spend it. <b>Rail: ' + S.railLeft + ' conversion' + (S.railLeft === 1 ? '' : 's') + ' left</b>: tap a captured territory with a dotted outline. Units more than ' + sup.range + ' territories from the rail net weaken.</p>' + nextBtn() + '<button type="button" class="link" id="newgame">' + (wipe ? 'Tap again to erase this game and restart' : 'Start a new game') + '</button>'; return; }
     wipe = false;
-    const t = by[sel], us = S.units[sel], mv = S.phase === 'move1' || S.phase === 'move2', own = S.ctrl[sel] === 'A';
+    const t = by[sel], us = S.units[sel], mv = S.phase === 'move1' || S.phase === 'move2', own = S.ctrl[sel] === 'A', sup0 = G.supplyInfo(S, D);
     const tags = [own ? (t.o === 'S' ? 'Captured' : OWN[t.o]) : 'Soviet Union'];
     if (t.f.includes('obj')) tags.push('objective'); if (t.f.includes('src')) tags.push('supply source'); if (t.f.includes('marsh')) tags.push('marsh, no armor'); if (t.f.includes('river')) tags.push('river line: defenders +1 in round 1');
+    if (own) { const d = sup0.dist[sel]; tags.push(S.rail[sel] && sup0.net.has(sel) ? 'rail' : d === undefined ? 'no rail link' : d + ' from rail'); }
+    if (us.some((u) => u.strained)) tags.push('strained: attack −1, no exploitation');
     if (us.some((u) => u.oos)) tags.push('cut off: fights at −1');
     let h = '<h2>' + sel + '</h2><p>' + tags.join(' · ') + '</p>';
     const can = own && mv ? groups(G.movable(S, D, sel)) : [];
     if (can.length) {
-      h += '<div class="rows">' + can.map(([k, list]) => '<div class="row"><span class="nm">' + T[k].n + ' <small>' + (T[k].air ? 'rebase' : 'att ' + T[k].a + ' · def ' + T[k].d) + '</small></span><button type="button" class="st" data-k="' + k + '" data-d="-1" aria-label="Fewer ' + T[k].n + '">−</button><b class="q">' + (pick[k] || 0) + '/' + list.length + '</b><button type="button" class="st" data-k="' + k + '" data-d="1" aria-label="More ' + T[k].n + '">+</button></div>').join('') + '</div>';
+      h += '<div class="rows">' + can.map(([k, list]) => '<div class="row"><span class="nm">' + T[k].n + ' <small>' + (T[k].air ? 'rebase · 1 fuel' : 'att ' + T[k].a + ' · def ' + T[k].d + (T[k].armor ? ' · ' + G.fuelCost(list[0]) + ' fuel/step · wear ' + Math.max(...list.map((u) => u.wear || 0)) + '/' + G.WEAR_MAX : '')) + '</small></span><button type="button" class="st" data-k="' + k + '" data-d="-1" aria-label="Fewer ' + T[k].n + '">−</button><b class="q">' + (pick[k] || 0) + '/' + list.length + '</b><button type="button" class="st" data-k="' + k + '" data-d="1" aria-label="More ' + T[k].n + '">+</button></div>').join('') + '</div>';
       const stuck = us.length - can.reduce((a, c) => a + c[1].length, 0);
       h += '<p class="hint">Tap a highlighted territory to send them.' + (stuck ? ' ' + stuck + ' other piece' + (stuck > 1 ? 's' : '') + ' here cannot move now.' : '') + '</p>';
     } else {
       h += '<div class="units">' + (us.length ? unitLine(S, us) : '<span>No units here</span>') + '</div>';
       if (own && mv && us.length) { const u = us[0], why = G.nbrs(D, sel).map((to) => G.blocked(S, D, u, sel, to)).find((x) => x && x !== 'Not adjacent'); if (why) h += '<p class="hint">' + why + '.</p>'; }
     }
+    if (G.canConvert(S, D, sel)) h += '<button type="button" class="next alt" id="conv">Convert the rail here <small>' + S.railLeft + ' left this turn</small></button>';
     h += nextBtn();
     if (S.battles[sel]) h += '<p class="hint"><b>Attacking with:</b> ' + unitLine(S, S.battles[sel]).replace(/<\/?span>/g, ' ') + '</p>';
     box.innerHTML = h;
   }
   $('sheet').addEventListener('click', (e) => {
     if (e.target.closest('#next')) return nextReady();
+    if (e.target.closest('#conv')) { undo.push({ txt: G.snapshot(S), sel }); G.convert(S, D, sel); sheet(); return draw(); }
     if (e.target.id === 'newgame') { if (!wipe) { wipe = true; return sheet(); } wipe = false; S = G.newGame(D); undo = []; return select(null); }
     const b = e.target.closest('.st'); if (!b) return;
     const k = b.dataset.k, max = G.movable(S, D, sel).filter((u) => u.type === k).length;
@@ -169,9 +177,9 @@
   }
   $('card').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
-    if (b.id === 'snext') { $('modal').hidden = true; const rpt = G.newTurn(S, D); undo = []; select(null); const msg = (rpt.changed ? WXNOTE[rpt.weather] + ' ' : '') + (rpt.arrivals.length ? 'Reinforcements: ' + rpt.arrivals.join(', ') + '.' : ''); if (msg) toast(msg); return; }
+    if (b.id === 'snext') { $('modal').hidden = true; const rpt = G.newTurn(S, D); undo = []; select(null); const msg = (rpt.changed ? WXNOTE[rpt.weather] + ' ' : '') + (rpt.arrivals.length ? 'Reinforcements: ' + rpt.arrivals.join(', ') + '. ' : '') + (rpt.worn ? rpt.worn + ' panzer piece' + (rpt.worn > 1 ? 's' : '') + ' worn down a step. ' : '') + (rpt.strained + rpt.out ? (rpt.strained + rpt.out) + ' piece' + (rpt.strained + rpt.out > 1 ? 's' : '') + ' short of supply.' : ''); if (msg) toast(msg); return; }
     if (!battle) return;
-    if (b.dataset.a) { const d = +b.dataset.a; if (d > 0 && battle.air.length < battle.avail.length) battle.air.push(battle.avail[battle.air.length]); if (d < 0) battle.air.pop(); return paintBattle(); }
+    if (b.dataset.a) { const d = +b.dataset.a; if (d > 0 && battle.air.length < battle.avail.length && battle.air.length < S.fuel) battle.air.push(battle.avail[battle.air.length]); if (d < 0) battle.air.pop(); return paintBattle(); }
     if (b.id === 'broll') { round(); if (battle.over) G.endBattle(S, battle); draw(); return paintBattle(); }
     if (b.id === 'ball') { let n = 0; while (!battle.over && n++ < 40) round(); G.endBattle(S, battle); draw(); return paintBattle(); }
     if (b.id === 'bret') { G.endBattle(S, battle, true); draw(); return paintBattle(); }

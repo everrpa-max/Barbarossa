@@ -13,11 +13,12 @@ function botMoves(s){ // attack where strong, else walk into empty enemy ground,
     let best=null,bs=0; for(const to of opts){ let sc=0; if(s.ctrl[to]==='S'){ const dp=G.enemyUnits(s,to,'A').reduce((a,u)=>a+G.val(s,u,'d')+0.5,0)+(s.battles[to]?-2:0); sc= dp<=0?5 : pw/dp>=1.3? 3+pw/dp : 0; } else sc = fd[to]<fd[from]? 1:0; if(sc>bs){bs=sc;best=to;} }
     if(!best) continue; const keep = s.ctrl[best]==='S' && fd[from]===1 ? 1 : 0; // leave a garrison at the front
     G.move(s,D,from,best,mv.slice(keep).map(u=>u.id)); } }
+function autoRail(s){ const fd=G.frontDist(s,D); for(let i=0;i<3;i++){ const c=Object.keys(s.ctrl).filter(n=>G.canConvert(s,D,n)); if(!c.length) break; const d=(n)=>{let q=[n],seen={[n]:0}; while(q.length){const x=q.shift(); if(s.ctrl[x]==='S') return seen[x]; for(const y of G.nbrs(D,x)) if(seen[y]===undefined){seen[y]=seen[x]+1;q.push(y);} } return 99;}; c.sort((a,b)=>d(a)-d(b)); G.convert(s,D,c[0]); } }
 function game(turns,trace){ const s=G.newGame(D); const rows=[];
-  for(let t=1;t<=turns;t++){ botMoves(s); G.nextPhase(s); if(s.phase==='combat1'){fight(s);G.nextPhase(s);} if(s.phase==='move2'){botMoves(s);G.nextPhase(s); if(s.phase==='combat2'){fight(s);G.nextPhase(s);} }
+  for(let t=1;t<=turns;t++){ autoRail(s); botMoves(s); G.nextPhase(s); if(s.phase==='combat1'){fight(s);G.nextPhase(s);} if(s.phase==='move2'){botMoves(s);G.nextPhase(s); if(s.phase==='combat2'){fight(s);G.nextPhase(s);} }
     const log=G.sovietPhase(s,D);
     const ids=new Set(); let A=0,S=0; for(const n in s.units) for(const u of s.units[n]){ if(ids.has(u.id)||u.steps<=0||G.sideOf(u)!==s.ctrl[n]) throw new Error('invariant T'+t+' '+n+' '+u.type+' ctrl '+s.ctrl[n]); ids.add(u.id); G.sideOf(u)==='A'?A++:S++; }
-    rows.push([t,G.dateOf(t),G.weather(t),A,S,G.objectives(s,D).held,s.lost.surr]); if(trace&&t<=3) log.forEach(l=>console.log('  T'+t,l.k,l.text));
+    rows.push([t,G.dateOf(t),G.weather(t),A,S,G.objectives(s,D).held,s.lost.surr,'fuel '+s.fuel,'rail '+Object.keys(s.rail).length]); if(trace&&t<=3) log.forEach(l=>console.log('  T'+t,l.k,l.text));
     G.newTurn(s,D); }
   return rows; }
 const r=game(20,true); console.log('turn date weather axis sov objs surrendered'); r.forEach(x=>console.log(x.join('  ')));

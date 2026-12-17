@@ -99,8 +99,8 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
   const FUEL_START = 60, FUEL_IN = 14, FUEL_CAP = 80, WEAR_MAX = 10, WEAR_REST = 3, FORAGE_TURNS = 2;
   // rail lines: every line draws on the one German pool of trains. Minor allies supply themselves only on their own soil
   const TRAINS = 40, LINE_BASE = 22, LINE_DROP = 2, LINE_MIN = 4;
-  const LINES = { N: { name: 'North', pool: 1 }, C: { name: 'Centre', pool: 1 }, S: { name: 'South', pool: 1 }, R: { name: 'Romania', pool: 1, base: 12, min: 3 }, F: { name: 'Finland', pool: 1, base: 8, min: 3 } };
-  const HOME = { 'East Prussia': 'N', Suwalki: 'C', Warsaw: 'C', Siedlce: 'C', Lublin: 'S', Rzeszow: 'S', Hungary: 'S', Iasi: 'R', Galati: 'R', Helsinki: 'F', 'Finnish Karelia': 'F', Kajaani: 'F' };
+  const LINES = { N: { name: 'North', pool: 1 }, C: { name: 'Centre', pool: 1 }, S: { name: 'South', pool: 1 } };
+  const HOME = { 'East Prussia': 'N', Suwalki: 'C', Warsaw: 'C', Siedlce: 'C', Lublin: 'S', Rzeszow: 'S', Hungary: 'S', Iasi: 'S', Galati: 'S', Helsinki: 'N', 'Finnish Karelia': 'N', Kajaani: 'N' }; // the Romanian front hangs off the South line, the Finnish front off the North
   // historical arrivals until the production layer replaces the Axis side
   const AX_REINF = { 2: [['G_inf', 2, 'Warsaw']], 3: [['G_inf', 1, 'Warsaw'], ['G_inf', 1, 'Lublin']], 4: [['G_inf', 1, 'East Prussia'], ['G_inf', 1, 'Lublin'], ['I_inf', 1, 'Iasi']], 7: [['G_pz', 1, 'Warsaw']] };
   const SOV_RIFLE = { 1: 4, 2: 8, 3: 8, 4: 7, 5: 7, 6: 7, 7: 1, 8: 1, 9: 3, 10: 3, 11: 3, 12: 3, 13: 3, 14: 3 }; // new armies at about 1.5 pieces each
@@ -570,6 +570,8 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
     if (!s.rail) { s.rail = {}; s.fuel = FUEL_START; }
     if (!s.cap) s.cap = {}; if (!s.loot) { s.loot = {}; for (const n in s.cap) s.loot[n] = s.cap[n]; for (const t of D.T) if (t.o === 'S' && s.ctrl[t.n] === 'A' && s.loot[t.n] === undefined) s.loot[t.n] = 0; }
     if (s.pool === undefined) { s.pool = TRAINS; s.prio = null; s.alloc = null; }
+    for (const n in s.rail) { if (s.rail[n] === 'R') s.rail[n] = 'S'; if (s.rail[n] === 'F') s.rail[n] = 'N'; }
+    if (s.alloc && (s.alloc.R !== undefined || s.alloc.F !== undefined)) s.alloc = null;
     for (const n in HOME) if (s.ctrl[n] === 'A') s.rail[n] = HOME[n];
     for (let guard = 0; guard < 30; guard++) { let ch = false; for (const n in s.rail) if (s.rail[n] === true) { const from = nbrs(D, n).find((x) => typeof s.rail[x] === 'string'); if (from) { s.rail[n] = s.rail[from]; ch = true; } } if (!ch) break; }
     for (const n in s.rail) if (s.rail[n] === true) delete s.rail[n];
@@ -704,11 +706,11 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
     const info = G.supplyInfo(S, D), lines = G.linePlan(S, D, info), al = S.alloc || G.defaultAlloc(S, lines), res = G.supplyStatus(S, D, al, info, lines);
     const used = Object.keys(lines).filter((k) => lines[k].pool).reduce((a, k) => a + al[k], 0);
     let h = '<h2>Logistics report</h2><p>' + G.dateOf(S.turn) + ' · ' + S.pool + ' trains to share · ' + (S.pool - used) + ' unassigned · fuel ' + S.fuel + '</p><div class="rows">';
-    for (const k of ['N', 'C', 'S', 'R', 'F']) { const L = lines[k], sh = res.short[k]; if (!L.demand && (k === 'R' || k === 'F')) continue;
+    for (const k of ['N', 'C', 'S']) { const L = lines[k], sh = res.short[k];
       h += '<div class="row ln"><span class="nm">' + L.name + ' <small>needs ' + L.demand + ' · carries ' + L.ceiling + (L.head && L.depth ? ' to ' + L.head : '') + '</small><br><small class="' + (sh ? 'bad' : 'ok') + '">' + (sh ? sh + ' piece' + (sh > 1 ? 's' : '') + ' go short' : 'all supplied') + '</small></span><button type="button" class="st" data-line="' + k + '" data-d="-1" aria-label="Fewer trains to ' + L.name + '">−</button><b class="q">' + al[k] + '</b><button type="button" class="st" data-line="' + k + '" data-d="1" aria-label="More trains to ' + L.name + '">+</button></div>'; }
     h += '</div>';
     h += '<div class="prio"><span>Priority</span>' + [['', 'Even'], ['N', 'North'], ['C', 'Centre'], ['S', 'South']].map(([k, n]) => '<button type="button" data-prio="' + k + '" class="' + ((S.prio || '') === k ? 'on' : '') + '">' + n + '</button>').join('') + '</div>';
-    h += '<p class="hint">Bars under your counters show the result: <b class="k f">green</b> supplied, <b class="k s">amber</b> strained, <b class="k o">red</b> out of supply. A line carries less the deeper its railhead. Romanian, Finnish, Hungarian and Italian troops feed themselves at home, but draw on your trains once across the 1941 border. Tap a territory for detail.</p><button type="button" class="next" id="signoff">Sign off plan and move</button>';
+    h += '<p class="hint">Bars under your counters show the result: <b class="k f">green</b> supplied, <b class="k s">amber</b> strained, <b class="k o">red</b> out of supply. A line carries less the deeper its railhead. Allied troops feed themselves at home but draw on your trains once across the 1941 border: Finns on the North line, Romanians, Hungarians and Italians on the South. Tap a territory for detail.</p><button type="button" class="next" id="signoff">Sign off plan and move</button>';
     return h;
   }
   function sheet() {

@@ -303,6 +303,7 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
         if (sideOf(u) !== 'A') continue; const T = TYPES[u.type];
         if (forage && !T.armor && !T.air) continue; // living off the land
         if (T.nat === 'F') continue; // the Finns stay close to home and supply themselves
+        if (terr(D, n).o !== 'S') continue; // logistics only matters beyond the June 1941 Soviet border
         L.units.push({ u, n, far: info.depth[info.root[n]] + info.dist[n], need: need(u) }); L.demand += need(u);
         if (info.depth[info.root[n]] >= L.depth) { L.depth = info.depth[info.root[n]]; L.head = info.root[n]; }
       }
@@ -329,7 +330,7 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
     for (const n in s.units) for (const u of s.units[n]) if (sideOf(u) === 'A') {
       const T = TYPES[u.type]; let lvl = s.ctrl[n] === 'A' ? info.level[n] : 'out';
       if (lvl !== 'full' && !T.armor && !T.air && lootState(s, D, n) === 'active') lvl = 'full';
-      if (T.nat === 'F') lvl = 'full';
+      if (T.nat === 'F' || (s.ctrl[n] === 'A' && terr(D, n).o !== 'S')) lvl = 'full';
       st[u.id] = lvl;
     }
     for (const k in lines) { let b = alloc[k] || 0; short[k] = 0; for (const x of lines[k].units) { if (b >= x.need) b -= x.need; else { short[k]++; if (st[x.u.id] === 'full') st[x.u.id] = 'strained'; } } }
@@ -712,7 +713,7 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
       h += '<div class="row ln"><span class="nm">' + L.name + ' <small>needs ' + L.demand + ' · carries ' + L.ceiling + (L.head && L.depth ? ' to ' + L.head : '') + '</small><br><small class="' + (sh ? 'bad' : 'ok') + '">' + (sh ? sh + ' piece' + (sh > 1 ? 's' : '') + ' go short' : 'all supplied') + '</small></span><button type="button" class="st" data-line="' + k + '" data-d="-1" aria-label="Fewer trains to ' + L.name + '">−</button><b class="q">' + al[k] + '</b><button type="button" class="st" data-line="' + k + '" data-d="1" aria-label="More trains to ' + L.name + '">+</button></div>'; }
     h += '</div>';
     h += '<div class="prio"><span>Priority</span>' + [['', 'Even'], ['N', 'North'], ['C', 'Centre'], ['S', 'South']].map(([k, n]) => '<button type="button" data-prio="' + k + '" class="' + ((S.prio || '') === k ? 'on' : '') + '">' + n + '</button>').join('') + '</div>';
-    h += '<p class="hint">Bars under your counters show the result: <b class="k f">green</b> supplied, <b class="k s">amber</b> strained, <b class="k o">red</b> out of supply. A line carries less the deeper its railhead. Romanian, Hungarian and Italian troops are supplied like German ones, on the South line. Finnish troops supply themselves. Tap a territory for detail.</p><button type="button" class="next" id="signoff">Sign off plan and move</button>';
+    h += '<p class="hint">Bars under your counters show the result: <b class="k f">green</b> supplied, <b class="k s">amber</b> strained, <b class="k o">red</b> out of supply. A line carries less the deeper its railhead. Supply only matters beyond the 1941 Soviet border: any piece on Axis home soil is supplied. Romanian, Hungarian and Italian troops count like German ones, on the South line. Finnish troops supply themselves. Tap a territory for detail.</p><button type="button" class="next" id="signoff">Sign off plan and move</button>';
     return h;
   }
   function sheet() {

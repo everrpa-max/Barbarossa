@@ -224,6 +224,7 @@
         if (sideOf(u) !== 'A') continue; const T = TYPES[u.type];
         if (forage && !T.armor && !T.air) continue; // living off the land
         if (T.nat === 'F') continue; // the Finns stay close to home and supply themselves
+        if (terr(D, n).o !== 'S') continue; // logistics only matters beyond the June 1941 Soviet border
         L.units.push({ u, n, far: info.depth[info.root[n]] + info.dist[n], need: need(u) }); L.demand += need(u);
         if (info.depth[info.root[n]] >= L.depth) { L.depth = info.depth[info.root[n]]; L.head = info.root[n]; }
       }
@@ -250,7 +251,7 @@
     for (const n in s.units) for (const u of s.units[n]) if (sideOf(u) === 'A') {
       const T = TYPES[u.type]; let lvl = s.ctrl[n] === 'A' ? info.level[n] : 'out';
       if (lvl !== 'full' && !T.armor && !T.air && lootState(s, D, n) === 'active') lvl = 'full';
-      if (T.nat === 'F') lvl = 'full';
+      if (T.nat === 'F' || (s.ctrl[n] === 'A' && terr(D, n).o !== 'S')) lvl = 'full';
       st[u.id] = lvl;
     }
     for (const k in lines) { let b = alloc[k] || 0; short[k] = 0; for (const x of lines[k].units) { if (b >= x.need) b -= x.need; else { short[k]++; if (st[x.u.id] === 'full') st[x.u.id] = 'strained'; } } }

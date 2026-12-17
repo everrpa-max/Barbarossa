@@ -19,9 +19,9 @@
   const SURRENDER = 0.67;
   const FUEL_START = 60, FUEL_IN = 14, FUEL_CAP = 80, WEAR_MAX = 10, WEAR_REST = 3, FORAGE_TURNS = 2;
   // rail lines: every line draws on the one German pool of trains. Minor allies supply themselves only on their own soil
-  const TRAINS = 40, LINE_BASE = 22, LINE_DROP = 2, LINE_MIN = 4;
+  const TRAINS = 46, LINE_BASE = 22, LINE_DROP = 2, LINE_MIN = 4;
   const LINES = { N: { name: 'North', pool: 1 }, C: { name: 'Centre', pool: 1 }, S: { name: 'South', pool: 1 } };
-  const HOME = { 'East Prussia': 'N', Suwalki: 'C', Warsaw: 'C', Siedlce: 'C', Lublin: 'S', Rzeszow: 'S', Hungary: 'S', Iasi: 'S', Galati: 'S', Helsinki: 'N', 'Finnish Karelia': 'N', Kajaani: 'N' }; // the Romanian front hangs off the South line, the Finnish front off the North
+  const HOME = { 'East Prussia': 'N', Suwalki: 'C', Warsaw: 'C', Siedlce: 'C', Lublin: 'S', Rzeszow: 'S', Hungary: 'S', Iasi: 'S', Galati: 'S', Helsinki: 'N', 'Finnish Karelia': 'N', Kajaani: 'N' }; // Romanian, Hungarian and Italian units count as German for supply, on the South line; Finns are exempt
   // historical arrivals until the production layer replaces the Axis side
   const AX_REINF = { 2: [['G_inf', 2, 'Warsaw']], 3: [['G_inf', 1, 'Warsaw'], ['G_inf', 1, 'Lublin']], 4: [['G_inf', 1, 'East Prussia'], ['G_inf', 1, 'Lublin'], ['I_inf', 1, 'Iasi']], 7: [['G_pz', 1, 'Warsaw']] };
   const SOV_RIFLE = { 1: 4, 2: 8, 3: 8, 4: 7, 5: 7, 6: 7, 7: 1, 8: 1, 9: 3, 10: 3, 11: 3, 12: 3, 13: 3, 14: 3 }; // new armies at about 1.5 pieces each
@@ -223,7 +223,7 @@
       for (const u of s.units[n]) {
         if (sideOf(u) !== 'A') continue; const T = TYPES[u.type];
         if (forage && !T.armor && !T.air) continue; // living off the land
-        if (T.nat !== 'G' && terr(D, n).o !== 'S') continue; // a minor ally on its own side of the June 1941 border feeds itself
+        if (T.nat === 'F') continue; // the Finns stay close to home and supply themselves
         L.units.push({ u, n, far: info.depth[info.root[n]] + info.dist[n], need: need(u) }); L.demand += need(u);
         if (info.depth[info.root[n]] >= L.depth) { L.depth = info.depth[info.root[n]]; L.head = info.root[n]; }
       }
@@ -250,6 +250,7 @@
     for (const n in s.units) for (const u of s.units[n]) if (sideOf(u) === 'A') {
       const T = TYPES[u.type]; let lvl = s.ctrl[n] === 'A' ? info.level[n] : 'out';
       if (lvl !== 'full' && !T.armor && !T.air && lootState(s, D, n) === 'active') lvl = 'full';
+      if (T.nat === 'F') lvl = 'full';
       st[u.id] = lvl;
     }
     for (const k in lines) { let b = alloc[k] || 0; short[k] = 0; for (const x of lines[k].units) { if (b >= x.need) b -= x.need; else { short[k]++; if (st[x.u.id] === 'full') st[x.u.id] = 'strained'; } } }
@@ -491,6 +492,7 @@
     if (!s.rail) { s.rail = {}; s.fuel = FUEL_START; }
     if (!s.cap) s.cap = {}; if (!s.loot) { s.loot = {}; for (const n in s.cap) s.loot[n] = s.cap[n]; for (const t of D.T) if (t.o === 'S' && s.ctrl[t.n] === 'A' && s.loot[t.n] === undefined) s.loot[t.n] = 0; }
     if (s.pool === undefined) { s.pool = TRAINS; s.prio = null; s.alloc = null; }
+    if (s.pool === 40) { s.pool = TRAINS; s.alloc = null; }
     for (const n in s.rail) { if (s.rail[n] === 'R') s.rail[n] = 'S'; if (s.rail[n] === 'F') s.rail[n] = 'N'; }
     if (s.alloc && (s.alloc.R !== undefined || s.alloc.F !== undefined)) s.alloc = null;
     for (const n in HOME) if (s.ctrl[n] === 'A') s.rail[n] = HOME[n];

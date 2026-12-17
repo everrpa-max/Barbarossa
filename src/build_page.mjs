@@ -61,7 +61,7 @@ svg{width:100%;height:100%;display:block;touch-action:none;user-select:none;-web
 <section id="sheet" aria-live="polite"></section>
 <style>
 #modal{position:fixed;inset:0;background:rgba(20,22,24,.55);display:flex;align-items:flex-end;justify-content:center}
-#card{background:#fff;width:100%;max-width:520px;max-height:86%;overflow:auto;border-radius:14px 14px 0 0;padding:16px;box-sizing:border-box}
+#card{background:#fff;width:100%;max-width:520px;max-height:92%;overflow:auto;border-radius:14px 14px 0 0;padding:16px;box-sizing:border-box}
 .vs{display:grid;grid-template-columns:1fr 1fr;gap:10px;font-size:13.5px;margin:8px 0 10px} .vs small{color:#777}
 .row.air{margin-bottom:10px}
 .rounds{max-height:210px;overflow:auto;border-top:1px solid #ddd;border-bottom:1px solid #ddd;padding:8px 0;margin-bottom:10px}
@@ -73,6 +73,12 @@ svg{width:100%;height:100%;display:block;touch-action:none;user-select:none;-web
 .btns button{flex:1;min-height:44px;border:1px solid #bbb;background:var(--paper);border-radius:10px;font-size:15px;padding:0 10px}
 .btns .pri{background:var(--ink);color:#fff;border-color:var(--ink);font-weight:700;flex:2}
 .log{margin:6px 0 10px;padding:0;list-style:none;font-size:14px} .log li{padding:7px 0 7px 12px;border-left:4px solid #bbb;margin-bottom:6px}
+#card h3{font-size:14px;margin:14px 0 6px;padding-top:10px;border-top:1px solid #ddd}
+.plain{list-style:none;margin:0 0 4px;padding:0;font-size:13.5px}.plain li{margin-bottom:6px}.pipe li{padding-left:10px;border-left:3px solid #bbb}
+.acts{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:4px}.acts button{border:1px solid #bbb;background:var(--paper);border-radius:8px;font-size:12.5px;padding:6px 9px}.acts button:disabled{opacity:.45}.acts small{color:#666;font-size:12px}
+.item{background:#f4f1ea;border-radius:10px;padding:2px 12px 12px;margin:12px 0}.item h3{border:0!important;padding-top:10px!important}
+.opt{display:block;width:100%;text-align:left;border:1px solid #bbb;background:#fff;border-radius:10px;padding:9px 11px;margin-top:8px;font-size:14px}.opt span{display:block;font-size:12.5px;color:#555;margin-top:3px}.opt.on{border:2px solid var(--ink);background:#fffbe9}
+.btns button:disabled{opacity:.5}
 .log .good{border-color:#2f6b3a}.log .bad{border-color:var(--atk)}.log .pocket{border-color:var(--hi)}.log .sov{border-color:var(--sov)}
 .log{max-height:46vh;overflow:auto}
 .link{border:0;background:none;color:#555;text-decoration:underline;font-size:13px;padding:6px 0}

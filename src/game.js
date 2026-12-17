@@ -17,13 +17,16 @@
   const LATE = ['Iasi', 'Galati', 'Hungary', 'Helsinki', 'Finnish Karelia', 'Kajaani']; // fronts that open on turn 2
   const FIN_OK = ['Helsinki', 'Finnish Karelia', 'Kajaani', 'Vyborg', 'Petrozavodsk', 'Medvezhyegorsk'];
   const SURRENDER = 0.67;
-  const FUEL_START = 60, FUEL_IN = 14, FUEL_CAP = 80, WEAR_MAX = 10, WEAR_REST = 3, FORAGE_TURNS = 2;
+  const TUNE = typeof process !== 'undefined' && process.env && process.env.BARB ? JSON.parse(process.env.BARB) : {};
+  const tn = (k, d) => (TUNE[k] === undefined ? d : TUNE[k]);
+  const FUEL_START = tn('FUEL_START', 60), FUEL_IN = tn('FUEL_IN', 14), FUEL_CAP = tn('FUEL_CAP', 80), WEAR_MAX = tn('WEAR_MAX', 10), WEAR_REST = 3, FORAGE_TURNS = 2;
+  const REACH = tn('REACH', 2), CONV = tn('CONV', 2), LUNGE = tn('LUNGE', 1);
   // rail lines: every line draws on the one German pool of trains. Minor allies supply themselves only on their own soil
-  const TRAINS = 46, LINE_BASE = 22, LINE_DROP = 2, LINE_MIN = 4;
+  const TRAINS = tn('TRAINS', 46), LINE_BASE = tn('LINE_BASE', 22), LINE_DROP = tn('LINE_DROP', 2), LINE_MIN = 4;
   const LINES = { N: { name: 'North', pool: 1 }, C: { name: 'Centre', pool: 1 }, S: { name: 'South', pool: 1 } };
   const HOME = { 'East Prussia': 'N', Suwalki: 'C', Warsaw: 'C', Siedlce: 'C', Lublin: 'S', Rzeszow: 'S', Hungary: 'S', Iasi: 'S', Galati: 'S', Helsinki: 'N', 'Finnish Karelia': 'N', Kajaani: 'N' }; // Romanian, Hungarian and Italian units count as German for supply, on the South line; Finns are exempt
   // historical arrivals until the production layer replaces the Axis side
-  const AX_REINF = { 2: [['G_inf', 2, 'Warsaw']], 3: [['G_inf', 1, 'Warsaw'], ['G_inf', 1, 'Lublin']], 4: [['G_inf', 1, 'East Prussia'], ['G_inf', 1, 'Lublin'], ['I_inf', 1, 'Iasi']], 7: [['G_pz', 1, 'Warsaw']] };
+  const AX_REINF = { 4: [['I_inf', 1, 'Iasi']] }; // allied arrivals; German ones come through the production pipeline
   const SOV_RIFLE = { 1: 4, 2: 8, 3: 8, 4: 7, 5: 7, 6: 7, 7: 1, 8: 1, 9: 3, 10: 3, 11: 3, 12: 3, 13: 3, 14: 3 }; // new armies at about 1.5 pieces each
   const sovArrivals = (turn) => { const out = []; const n = SOV_RIFLE[turn] === undefined ? 2 : SOV_RIFLE[turn]; for (let i = 0; i < n; i++) out.push('S_rifle'); if (turn >= 9 && turn <= 11) out.push('S_fe'); if (turn >= 8 && turn % 2 === 0) out.push('S_mech'); return out; };
   const OBJ_W = { Moscow: 4, Leningrad: 3, Kiev: 2.5, Kharkov: 2, Rostov: 2, Smolensk: 1.5, Odessa: 1, Crimea: 1, Minsk: 1 };
@@ -50,6 +53,7 @@
         for (let i = 0; i < t.u[k]; i++) s.units[t.n].push(mkUnit(s, type, LATE.includes(t.n)));
       }
     }
+    initTodt(s);
     return s;
   }
   function mkUnit(s, type, frozen) {
@@ -70,7 +74,7 @@
     if (u.oos) v -= 1;
     else if (u.strained && mode === 'a') v -= 1; // beyond comfortable reach of the railhead
     if (T.side === 'S' && s.turn === 1) v -= 1; // surprise
-    if (mode === 'a' && T.side === 'A' && T.nat !== 'F' && weather(s.turn) === 'winter') v -= 1; // not equipped for the cold
+    if (mode === 'a' && T.side === 'A' && T.nat !== 'F' && weather(s.turn) === 'winter' && !(s.todt && s.todt.winterKit)) v -= 1; // not equipped for the cold
     return Math.max(0, v);
   }
 
@@ -97,7 +101,8 @@
     for (const u of s.units[from].slice()) {
       if (!ids.includes(u.id) || blocked(s, D, u, from, to)) continue;
       s.units[from].splice(s.units[from].indexOf(u), 1);
-      s.fuel -= fuelCost(u); u.moved = true; u.active = true; if (TYPES[u.type].armor) u.wear = (u.wear || 0) + (s.phase === 'move2' ? 2 : 1);
+      s.fuel -= fuelCost(u); u.moved = true; u.active = true;
+      if (!LUNGE && TYPES[u.type].nat !== 'F' && !(lootState(s, D, to) !== 'spent' && !TYPES[u.type].armor && !TYPES[u.type].air)) { const f = forecast(s, D, to); if (f === 'out') { u.oos = true; delete u.strained; } else if (f === 'strained' && !u.oos) u.strained = true; } if (TYPES[u.type].armor) u.wear = (u.wear || 0) + (s.phase === 'move2' ? 2 : 1);
       if (s.ctrl[to] === 'A') { u.mp -= 1; if (TYPES[u.type].air) u.rebased = true; s.units[to].push(u); }
       else if (enemyUnits(s, to, 'A').length) { u.mp = 0; u.from = from; (s.battles[to] = s.battles[to] || []).push(u); }
       else { u.mp -= 1; s.ctrl[to] = 'A'; s.cap[to] = s.turn; if (s.loot[to] === undefined) s.loot[to] = s.turn; s.units[to].push(u); }
@@ -199,7 +204,7 @@
     const dist = {}, root = {}, lineOf = {}, q2 = [];
     for (const n of [...net].sort((a, b) => depth[a] - depth[b])) { dist[n] = 0; root[n] = n; lineOf[n] = s.rail[n]; q2.push(n); }
     while (q2.length) { const t = q2.shift(); for (const n of nbrs(D, t)) if (s.ctrl[n] === 'A' && dist[n] === undefined) { dist[n] = dist[t] + 1; root[n] = root[t]; lineOf[n] = lineOf[t]; q2.push(n); } }
-    const R = weather(s.turn) === 'mud' ? 1 : 2, level = {};
+    const R = weather(s.turn) === 'mud' ? REACH - 1 : REACH, level = {};
     for (const n in s.ctrl) if (s.ctrl[n] === 'A') level[n] = dist[n] === undefined ? 'out' : dist[n] <= R ? 'full' : dist[n] === R + 1 ? 'strained' : 'out';
     return { net, depth, dist, root, lineOf, level, range: R };
   }
@@ -229,12 +234,12 @@
         if (info.depth[info.root[n]] >= L.depth) { L.depth = info.depth[info.root[n]]; L.head = info.root[n]; }
       }
     }
-    for (const k in lines) { const L = lines[k]; L.demand = Math.ceil(L.demand); L.ceiling = Math.max(LINES[k].min || LINE_MIN, (LINES[k].base || LINE_BASE) - LINE_DROP * L.depth); L.units.sort((a, b) => a.far - b.far); }
+    for (const k in lines) { const L = lines[k]; L.demand = Math.ceil(L.demand); L.ceiling = Math.max(LINES[k].min || LINE_MIN, (LINES[k].base || LINE_BASE) + ((s.todt && s.todt.lineBonus[k]) || 0) - LINE_DROP * L.depth); L.units.sort((a, b) => a.far - b.far); }
     return lines;
   }
   // even provision per piece on every line until a ceiling forces otherwise; a priority line is filled first
   function defaultAlloc(s, lines) {
-    const al = {}, cap = {}; let pool = s.pool;
+    const al = {}, cap = {}; let pool = poolNow(s);
     for (const k in lines) { const L = lines[k]; cap[k] = Math.min(L.ceiling, L.demand); al[k] = L.pool ? 0 : cap[k]; }
     if (s.prio && lines[s.prio]) { al[s.prio] = Math.min(cap[s.prio], pool); pool -= al[s.prio]; }
     while (pool > 0) {
@@ -260,7 +265,7 @@
   function setAlloc(s, D, k, delta) {
     const lines = linePlan(s, D), al = s.alloc || defaultAlloc(s, lines); if (!lines[k] || !lines[k].pool) return al;
     const used = Object.keys(lines).filter((x) => lines[x].pool).reduce((a, x) => a + al[x], 0);
-    const v = al[k] + delta; if (v < 0 || v > lines[k].ceiling || (delta > 0 && used + delta > s.pool)) return al;
+    const v = al[k] + delta; if (v < 0 || v > lines[k].ceiling || (delta > 0 && used + delta > poolNow(s))) return al;
     al[k] = v; s.alloc = al; return al;
   }
   function setPriority(s, D, k) { s.prio = k || null; s.alloc = defaultAlloc(s, linePlan(s, D)); }
@@ -275,8 +280,8 @@
   }
   // track is regauged behind the advance: up to two territories a turn along each line, one turn after capture
   function autoConvert(s, D) {
-    let done = 0;
-    for (let pass = 0; pass < 2; pass++) {
+    let done = 0; if (s.todt && s.turn <= s.todt.noConv) return 0; // the railway troops are building depots
+    for (let pass = 0; pass < CONV; pass++) {
       const net = supplyInfo(s, D).net, add = [];
       for (const n in s.ctrl) { if (s.ctrl[n] !== 'A' || s.rail[n] || !(s.cap[n] < s.turn)) continue; const from = nbrs(D, n).filter((x) => net.has(x)); if (from.length) add.push([n, s.rail[from[0]]]); }
       for (const [n, line] of add) { s.rail[n] = line; done++; }
@@ -346,7 +351,7 @@
       const us = s.units[n].filter((u) => sideOf(u) === 'S');
       if (sup.has(n)) { us.forEach((u) => { delete u.oos; delete u.late; }); continue; }
       let gone = 0;
-      for (const u of us) { u.oos = true; if (u.late || rng() < (TYPES[u.type].elite ? SURRENDER / 2 : SURRENDER)) { s.units[n].splice(s.units[n].indexOf(u), 1); gone++; } else u.late = true; }
+      for (const u of us) { u.oos = true; if (u.late || rng() < (TYPES[u.type].elite ? (s.surr || SURRENDER) / 2 : s.surr || SURRENDER)) { s.units[n].splice(s.units[n].indexOf(u), 1); gone++; } else u.late = true; }
       if (gone) { s.lost.S += gone; s.lost.surr += gone; log.push({ k: 'good', text: gone + ' of ' + us.length + (us.length === 1 ? ' piece surrenders at ' : ' pieces surrender at ') + n + '.' }); }
       else if (us.length) log.push({ k: 'info', text: us.length + ' pieces hold out at ' + n + '.' });
     }
@@ -468,7 +473,7 @@
   function newTurn(s, D) {
     s.turn++; s.phase = 'move1'; s.battles = {};
     const converted = autoConvert(s, D);
-    s.fuel = Math.min(FUEL_CAP, (s.fuel || 0) + FUEL_IN);
+    s.fuel = Math.min(FUEL_CAP, (s.fuel || 0) + fuelIncome(s));
     const log = { worn: 0 };
     for (const n in s.units) for (const u of s.units[n]) {
       if (sideOf(u) !== 'A') continue;
@@ -486,6 +491,7 @@
       for (let i = 0; i < n; i++) s.units[name].push(mkUnit(s, type));
       report.arrivals.push(n + ' ' + TYPES[type].n.toLowerCase() + ' at ' + name);
     }
+    todtTurn(s, D, report);
     s.alloc = defaultAlloc(s, linePlan(s, D)); s.phase = 'logistics';
     return report;
   }
@@ -494,6 +500,7 @@
     if (!s.cap) s.cap = {}; if (!s.loot) { s.loot = {}; for (const n in s.cap) s.loot[n] = s.cap[n]; for (const t of D.T) if (t.o === 'S' && s.ctrl[t.n] === 'A' && s.loot[t.n] === undefined) s.loot[t.n] = 0; }
     if (s.pool === undefined) { s.pool = TRAINS; s.prio = null; s.alloc = null; }
     if (s.pool === 40) { s.pool = TRAINS; s.alloc = null; }
+    if (!s.todt) { initTodt(s); s.todt.orders = s.todt.orders.filter((o) => o.arrive > s.turn); s.todt.pow.seen = s.lost.surr; s.todt.last = s.turn % 2 === 0 ? s.turn : s.turn - 1; }
     for (const n in s.rail) { if (s.rail[n] === 'R') s.rail[n] = 'S'; if (s.rail[n] === 'F') s.rail[n] = 'N'; }
     if (s.alloc && (s.alloc.R !== undefined || s.alloc.F !== undefined)) s.alloc = null;
     for (const n in HOME) if (s.ctrl[n] === 'A') s.rail[n] = HOME[n];
@@ -507,6 +514,150 @@
   }
   const objectives = (s, D) => { const o = D.T.filter((t) => t.f.includes('obj')); return { held: o.filter((t) => s.ctrl[t.n] === 'A').length, total: o.length }; };
 
-  const api = { TYPES, ORDER, FIN_OK, newGame, nbrs, sideOf, ground, enemyUnits, val, blocked, movable, move, snapshot, restore, airInRange, startBattle, rollRound, endBattle, nextPhase, supplied, pockets, sovietPhase, newTurn, dateOf, objectives, weather, frontDist, supplyInfo, migrate, forecast, lootState, lootLeft, linePlan, defaultAlloc, supplyStatus, setAlloc, setPriority, signOff, LINES, fuelCost, FUEL_IN, WEAR_MAX, setRng: (f) => (rng = f) };
+  // ---- War production: the monthly meeting with the armaments minister ----
+  const IND = 12, MAN = 6, MAN_CAP = 12, FUEL_BASE = 6, FUEL_PER = 2;
+  const PROD = {
+    rep: { name: 'Repairs', note: 'restores damaged pieces: 2 points a panzer step, 1 point and 1 manpower an infantry step', delay: 2 },
+    inf: { name: 'Infantry', type: 'G_inf', cost: 4, man: 3, delay: 6 },
+    pz: { name: 'Panzers', type: 'G_pz', cost: 10, man: 1, delay: 8 },
+    air: { name: 'Aircraft', type: 'G_air', cost: 8, man: 0, delay: 6 },
+    fuel: { name: 'Fuel', note: FUEL_PER + ' fuel a turn for each point, on top of ' + FUEL_BASE, delay: 0 },
+    rail: { name: 'Railways', note: 'each point adds a train to the pool and a train of capacity on your focus line', delay: 4 },
+  };
+  const PLINES = ['rep', 'inf', 'pz', 'air', 'fuel', 'rail'];
+  const HIST = { rep: 1, inf: 2, pz: 3, air: 2, fuel: 4, rail: 0 }; // roughly how 1941 output was actually spent
+  const AGENDA = {
+    trucks: { from: 2, to: 5, title: 'French trucks', text: 'Thousands of captured French lorries could be formed into extra supply columns. They were not built for Russian roads and spare parts are scarce.',
+      opts: [['take', 'Requisition them', '+5 trains for the next 4 turns. Costs 2 Industry this month for spares.'], ['no', 'Decline', 'No change.']], hist: 'take' },
+    tanks: { from: 3, to: 6, title: 'New tanks: the front or new divisions', text: 'The Führer wants new tanks held back to raise fresh divisions. The panzer groups are asking for them now as replacements.',
+      opts: [['front', 'Release them to the front', 'The panzer piece under construction is broken up: 3 panzer repair steps arrive in 2 turns. Its progress is lost.'], ['new', 'Hold them for new divisions', 'The piece under construction gains 2 points of progress.']], hist: 'new' },
+    pow: { from: 3, to: 6, title: 'Prisoners of war', text: 'Hundreds of thousands of Soviet prisoners are being held in open camps with almost no food. Industry at home is short of labour. Feeding and moving them west takes trains from the front.',
+      opts: [['feed', 'Feed them and move them west as labour', 'Costs 1 train a turn for every 4 prisoner pieces held. They reach German industry in about 2 months: +1 Industry for every 5 pieces, up to +3.'], ['neglect', 'Leave them in the camps', 'No cost in trains. Most will die. The labour is lost, and Soviet soldiers surrender less readily as word spreads. This was the policy until late October 1941.']], hist: 'neglect' },
+    depots: { from: 4, to: 8, title: 'Railway troops: depots or distance', text: 'The railway pioneers have been regauging track at speed and leaving signals, water stations and engine depots unbuilt. They can stop and build out one line properly.',
+      opts: [['build', 'Build out your focus line', 'In 2 turns that line carries 4 more trains. No track is regauged anywhere next turn.'], ['push', 'Keep pushing the railheads forward', 'No change.']], hist: 'push' },
+    oil: { from: 5, to: 9, title: 'Romanian oil', text: 'Fuel allotted to the navy and to Italy could be diverted to the Eastern Front for a time.',
+      opts: [['divert', 'Divert it', '+4 fuel a turn for 4 turns. Other theatres go short, which may matter later.'], ['no', 'Leave the allocation alone', 'No change.']], hist: 'no' },
+    winter: { from: 6, to: 10, title: 'Winter clothing', text: 'Winter kit for the field army is sitting in depots in Poland. Moving it forward means trains that would otherwise carry fuel and ammunition.',
+      opts: [['send', 'Send it forward now', '−4 trains for the next 2 turns. Your attacks suffer no winter penalty this winter.'], ['hold', 'Keep the trains for the offensive', 'No change now. German attacks are at −1 in deep winter.']], hist: 'hold' },
+  };
+  function initTodt(s) {
+    s.todt = {
+      alloc: Object.assign({}, HIST), last: 0, man: MAN, focus: 'C', dest: 'Warsaw', spent: 0, penalty: {}, done: {}, agenda: null, open: null,
+      builds: { inf: { paid: 2, start: -1 }, pz: { paid: 4, start: -2 }, air: { paid: 3, start: -1 } }, // already on the factory floor in June
+      orders: [ { k: 'inf', n: 2, arrive: 2 }, { k: 'inf', n: 2, arrive: 3 }, { k: 'inf', n: 2, arrive: 4 }, { k: 'pz', n: 1, arrive: 7 } ], // ordered before the invasion
+      credit: { pz: 0, inf: 0 }, fx: [], lineBonus: {}, noConv: 0, winterKit: false, debt: 0,
+      pow: { seen: 0, held: 0, labour: 0, moving: [], dead: 0, policy: 'neglect' }, arrived: [], repaired: 0,
+    };
+    s.surr = SURRENDER;
+  }
+  const minister = (s) => (s.turn >= 18 ? 'Albert Speer' : 'Fritz Todt');
+  const labourBonus = (s) => Math.min(3, Math.floor(s.todt.pow.labour / 5));
+  const industry = (s) => IND + labourBonus(s);
+  const agendaCost = (s) => (s.todt.agenda && s.todt.agenda.trucks === 'take' ? 2 : 0);
+  const budgetLeft = (s) => industry(s) - PLINES.reduce((a, k) => a + s.todt.alloc[k], 0) - s.todt.spent - agendaCost(s);
+  const fxSum = (s, k) => s.todt.fx.filter((f) => f.k === k && f.until >= s.turn).reduce((a, f) => a + f.n, 0);
+  const powTrains = (s) => (s.todt.pow.policy === 'feed' ? Math.ceil(s.todt.pow.held / 4) : 0);
+  const poolNow = (s) => Math.max(0, s.pool + (s.todt ? fxSum(s, 'trains') - powTrains(s) : 0));
+  const fuelIncome = (s) => (s.todt ? FUEL_BASE + FUEL_PER * s.todt.alloc.fuel + fxSum(s, 'fuel') : FUEL_IN);
+  const meetingDue = (s) => !!s.todt && s.turn % 2 === 0 && s.todt.last !== s.turn;
+  // when would this line's current build arrive at the present rate of spending
+  function eta(s, k) {
+    const b = s.todt.builds[k], P = PROD[k], rate = s.todt.alloc[k]; if (!b) return null;
+    const left = Math.max(0, P.cost - b.paid), months = left === 0 ? 0 : rate > 0 ? Math.ceil(left / rate) : Infinity;
+    return months === Infinity ? null : Math.max(b.start + P.delay, s.turn + 2 * Math.max(0, months - 1));
+  }
+  function openMeeting(s, emergency) {
+    const t = s.todt;
+    if (!emergency && !t.agenda) { // pick this month's pointed items: anything at the end of its window, plus one more at random
+      const live = Object.keys(AGENDA).filter((id) => !t.done[id] && s.turn >= AGENDA[id].from && s.turn <= AGENDA[id].to);
+      const must = live.filter((id) => s.turn + 2 > AGENDA[id].to), rest = live.filter((id) => !must.includes(id));
+      const pick = must.slice(0, 2); if (pick.length < 1 && rest.length) pick.push(rest[Math.floor(rng() * rest.length)]);
+      t.agenda = {}; for (const id of pick) t.agenda[id] = null;
+    }
+    t.open = emergency ? 'emergency' : 'regular'; t.before = Object.assign({}, t.alloc); t.spent = 0;
+    return t;
+  }
+  function todtAlloc(s, k, d) { const t = s.todt, v = t.alloc[k] + d; if (v < 0 || (d > 0 && budgetLeft(s) < d)) return false; t.alloc[k] = v; return true; }
+  // changes to what is already in the pipeline, each at a stated price
+  function pipeOptions(s) {
+    const t = s.todt, out = [];
+    t.orders.forEach((o, i) => { if (!PROD[o.k] || !PROD[o.k].type) return;
+      const rush = Math.ceil(PROD[o.k].cost * o.n / 2);
+      if (o.arrive - s.turn > 2) out.push({ ref: 'o' + i, act: 'rush', label: 'Rush by a month', cost: rush, ok: budgetLeft(s) >= rush });
+      if (o.k === 'pz') out.push({ ref: 'o' + i, act: 'break', label: 'Break up for replacements', cost: 0, ok: true, note: 'gives ' + 4 * o.n + ' panzer repair steps in 2 turns' }); });
+    for (const k of ['inf', 'pz', 'air']) { const b = t.builds[k]; if (b && b.paid > 0) out.push({ ref: 'b' + k, act: 'cancel', label: 'Cancel and reclaim ' + Math.floor(b.paid / 2) + ' points', cost: 0, ok: true }); }
+    return out;
+  }
+  function pipeAction(s, ref, act) {
+    const t = s.todt;
+    if (ref[0] === 'o') { const o = t.orders[+ref.slice(1)]; if (!o) return false;
+      if (act === 'rush') { const c = Math.ceil(PROD[o.k].cost * o.n / 2); if (budgetLeft(s) < c || o.arrive - s.turn <= 2) return false; t.spent += c; o.arrive -= 2; o.rushed = true; return true; }
+      if (act === 'break' && o.k === 'pz') { t.orders.splice(t.orders.indexOf(o), 1); t.orders.push({ k: 'rep', pz: 4 * o.n, inf: 0, arrive: s.turn + 2 }); return true; } }
+    if (ref[0] === 'b' && act === 'cancel') { const k = ref.slice(1), b = t.builds[k]; if (!b) return false; t.spent -= Math.floor(b.paid / 2); t.builds[k] = null; return true; }
+    return false;
+  }
+  function agendaChoose(s, id, opt) { if (s.todt.agenda && id in s.todt.agenda) s.todt.agenda[id] = opt; }
+  function closeMeeting(s, D) {
+    const t = s.todt, emergency = t.open === 'emergency', notes = [];
+    if (emergency) { for (const k of PLINES) if (t.alloc[k] !== t.before[k]) t.penalty[k] = true; t.open = null; t.spent = 0; return notes; }
+    // pointed items first, since some change this month's budget or builds
+    for (const id in t.agenda || {}) {
+      const opt = t.agenda[id] || AGENDA[id].hist; t.done[id] = opt;
+      if (id === 'trucks' && opt === 'take') t.fx.push({ k: 'trains', n: 5, until: s.turn + 3 });
+      if (id === 'tanks') { if (opt === 'front') { t.builds.pz = null; t.orders.push({ k: 'rep', pz: 3, inf: 0, arrive: s.turn + 2 }); } else if (t.builds.pz) t.builds.pz.paid += 2; else t.builds.pz = { paid: 2, start: s.turn }; }
+      if (id === 'pow') t.pow.policy = opt;
+      if (id === 'depots' && opt === 'build') { t.orders.push({ k: 'depot', line: t.focus, n: 4, arrive: s.turn + 2 }); t.noConv = s.turn + 1; }
+      if (id === 'oil' && opt === 'divert') { t.fx.push({ k: 'fuel', n: 4, until: s.turn + 3 }); t.debt++; }
+      if (id === 'winter' && opt === 'send') { t.fx.push({ k: 'trains', n: -4, until: s.turn + 1 }); t.winterKit = true; }
+    }
+    { const over = -(industry(s) - PLINES.reduce((a, k) => a + t.alloc[k], 0) - t.spent - (t.done.trucks === 'take' && t.agenda && 'trucks' in t.agenda ? 2 : 0)); let pts = Math.max(0, over); while (pts > 0) { const k = ['air', 'inf', 'pz', 'rail', 'rep', 'fuel'].find((x) => t.alloc[x] > 0); if (!k) break; t.alloc[k]--; pts--; } } // safety net if the plan is still over budget
+    t.man = Math.min(MAN_CAP, t.man + MAN);
+    for (const k of PLINES) {
+      let pts = t.alloc[k]; if (t.penalty[k]) pts = Math.floor(pts * 0.75);
+      if (!pts) continue;
+      if (k === 'rep') t.orders.push({ k: 'rep', pts, arrive: s.turn + PROD.rep.delay });
+      else if (k === 'rail') t.orders.push({ k: 'rail', n: pts, line: t.focus, arrive: s.turn + PROD.rail.delay });
+      else if (k !== 'fuel') {
+        const P = PROD[k];
+        while (pts > 0) {
+          if (!t.builds[k]) { if (t.man < P.man) { notes.push('No manpower to start a new ' + P.name.toLowerCase() + ' piece: ' + pts + ' points wasted.'); break; } t.man -= P.man; t.builds[k] = { paid: 0, start: s.turn }; }
+          const b = t.builds[k], put = Math.min(pts, P.cost - b.paid); b.paid += put; pts -= put;
+          if (b.paid >= P.cost) { t.orders.push({ k, n: 1, arrive: Math.max(b.start + P.delay, s.turn + 2) }); t.builds[k] = null; }
+        }
+      }
+    }
+    t.penalty = {}; t.last = s.turn; t.agenda = null; t.open = null; t.spent = 0; t.arrived = []; t.repaired = 0;
+    return notes;
+  }
+  // every turn: deliveries, repairs, prisoners
+  function todtTurn(s, D, report) {
+    const t = s.todt; if (!t) return;
+    const got = s.lost.surr - t.pow.seen; t.pow.seen = s.lost.surr; t.pow.held += got;
+    if (t.pow.policy === 'feed') {
+      const go = Math.min(t.pow.held, 2); if (go) { t.pow.held -= go; t.pow.moving.push({ n: go, arrive: s.turn + 4 }); }
+      for (const m of t.pow.moving.filter((m) => m.arrive <= s.turn)) t.pow.labour += m.n; t.pow.moving = t.pow.moving.filter((m) => m.arrive > s.turn);
+    } else if (t.pow.seen > 0) { const die = Math.ceil(t.pow.held / 2); t.pow.held -= die; t.pow.dead += die; s.surr = Math.max(0.35, (s.surr || SURRENDER) - 0.03); }
+    for (const o of t.orders.filter((o) => o.arrive <= s.turn)) {
+      if (o.k === 'rep') { let pts = o.pts || 0; t.credit.pz += o.pz || 0; t.credit.inf += o.inf || 0; t.credit.pts = (t.credit.pts || 0) + pts; }
+      else if (o.k === 'rail') { s.pool += o.n; t.lineBonus[o.line] = (t.lineBonus[o.line] || 0) + o.n; report.arrivals.push(o.n + ' train' + (o.n > 1 ? 's' : '') + ' and capacity on the ' + LINES[o.line].name + ' line'); }
+      else if (o.k === 'depot') { t.lineBonus[o.line] = (t.lineBonus[o.line] || 0) + o.n; report.arrivals.push('depots finished: +' + o.n + ' capacity on the ' + LINES[o.line].name + ' line'); }
+      else { const P = PROD[o.k], at = s.ctrl[t.dest] === 'A' ? t.dest : Object.keys(HOME).find((n) => s.ctrl[n] === 'A'); if (!at) continue;
+        for (let i = 0; i < o.n; i++) s.units[at].push(mkUnit(s, P.type)); const txt = o.n + ' ' + TYPES[P.type].n.toLowerCase() + ' at ' + at; report.arrivals.push(txt); t.arrived.push(txt); }
+    }
+    t.orders = t.orders.filter((o) => o.arrive > s.turn);
+    // repairs go to damaged pieces that are in supply, panzers first
+    const dmg = []; for (const n in s.units) for (const u of s.units[n]) if (sideOf(u) === 'A' && TYPES[u.type].nat === 'G' && !TYPES[u.type].air && u.steps < TYPES[u.type].steps && !u.oos) dmg.push(u);
+    dmg.sort((a, b) => (TYPES[b.type].armor || 0) - (TYPES[a.type].armor || 0));
+    let fixed = 0;
+    for (const u of dmg) {
+      const arm = !!TYPES[u.type].armor;
+      if (arm && t.credit.pz > 0) { t.credit.pz--; u.steps++; fixed++; }
+      else if (arm && (t.credit.pts || 0) >= 2) { t.credit.pts -= 2; u.steps++; fixed++; }
+      else if (!arm && (t.credit.pts || 0) >= 1 && t.man >= 1) { t.credit.pts -= 1; t.man -= 1; u.steps++; fixed++; }
+    }
+    if (fixed) { report.arrivals.push(fixed + ' damaged piece' + (fixed > 1 ? 's' : '') + ' repaired'); t.repaired += fixed; }
+    t.fx = t.fx.filter((f) => f.until >= s.turn);
+  }
+  const api = { TYPES, ORDER, FIN_OK, newGame, nbrs, sideOf, ground, enemyUnits, val, blocked, movable, move, snapshot, restore, airInRange, startBattle, rollRound, endBattle, nextPhase, supplied, pockets, sovietPhase, newTurn, dateOf, objectives, weather, frontDist, supplyInfo, migrate, forecast, lootState, lootLeft, linePlan, defaultAlloc, supplyStatus, setAlloc, setPriority, signOff, LINES, PROD, PLINES, HIST, AGENDA, minister, industry, labourBonus, budgetLeft, poolNow, fuelIncome, meetingDue, eta, openMeeting, todtAlloc, pipeOptions, pipeAction, agendaChoose, closeMeeting, powTrains, MAN, fuelCost, FUEL_IN, WEAR_MAX, setRng: (f) => (rng = f) };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Game = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -14,10 +14,10 @@ function botMoves(s){ // attack where strong, else walk into empty enemy ground,
     if(!best) continue; const keep = s.ctrl[best]==='S' && fd[from]===1 ? 1 : 0; // leave a garrison at the front
     G.move(s,D,from,best,mv.slice(keep).map(u=>u.id)); } }
 function game(turns,trace){ const s=G.newGame(D); const rows=[];
-  for(let t=1;t<=turns;t++){ if(s.phase==='logistics') G.signOff(s,D); botMoves(s); G.nextPhase(s); if(s.phase==='combat1'){fight(s);G.nextPhase(s);} if(s.phase==='move2'){botMoves(s);G.nextPhase(s); if(s.phase==='combat2'){fight(s);G.nextPhase(s);} }
+  for(let t=1;t<=turns;t++){ if(G.meetingDue(s)){ G.openMeeting(s,false); G.closeMeeting(s,D);} if(s.phase==='logistics') G.signOff(s,D); botMoves(s); G.nextPhase(s); if(s.phase==='combat1'){fight(s);G.nextPhase(s);} if(s.phase==='move2'){botMoves(s);G.nextPhase(s); if(s.phase==='combat2'){fight(s);G.nextPhase(s);} }
     const log=G.sovietPhase(s,D);
     const ids=new Set(); let A=0,S=0; for(const n in s.units) for(const u of s.units[n]){ if(ids.has(u.id)||u.steps<=0||G.sideOf(u)!==s.ctrl[n]) throw new Error('invariant T'+t+' '+n+' '+u.type+' ctrl '+s.ctrl[n]); ids.add(u.id); G.sideOf(u)==='A'?A++:S++; }
-    rows.push([t,G.dateOf(t),G.weather(t),A,S,G.objectives(s,D).held,s.lost.surr,'fuel '+s.fuel,'rail '+Object.keys(s.rail).length,'short '+JSON.stringify(G.supplyStatus(s,D).short)]); if(trace&&t<=3) log.forEach(l=>console.log('  T'+t,l.k,l.text));
+    rows.push([t,G.dateOf(t),G.weather(t),A,S,G.objectives(s,D).held,s.lost.surr,'fuel '+s.fuel,'rail '+Object.keys(s.rail).length,'pool '+G.poolNow(s),'ind '+G.industry(s),'orders '+s.todt.orders.map(o=>o.k+'@'+o.arrive).join(','),'pow h'+s.todt.pow.held+' d'+s.todt.pow.dead+' surr '+(s.surr||0).toFixed(2)]); if(trace&&t<=3) log.forEach(l=>console.log('  T'+t,l.k,l.text));
     G.newTurn(s,D); }
   return rows; }
 const r=game(20,true); console.log('turn date weather axis sov objs surrendered'); r.forEach(x=>console.log(x.join('  ')));

@@ -17,6 +17,10 @@ with sync_playwright() as p:
         pg.click('#go'); pg.wait_for_timeout(80); fight()
         if not pg.query_selector('#snext'): pg.click('#go'); pg.wait_for_timeout(80); fight()
         pg.click('#snext'); pg.wait_for_timeout(120)
+        if pg.query_selector('[data-m="close"]'):
+            for o in pg.query_selector_all('.item'):
+                b=o.query_selector('.opt:last-of-type'); b.click(); pg.wait_for_timeout(40)
+            pg.click('[data-m="close"]'); pg.wait_for_timeout(100)
     # turn 1: centre pincer then exploit toward Baranovichi
     tapT('Suwalki'); tapT('Grodno'); tapT('Siedlce'); tapT('Brest'); pg.click('#go'); pg.wait_for_timeout(80); fight()
     for src in ['Grodno','Brest']:

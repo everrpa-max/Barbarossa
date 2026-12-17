@@ -6,6 +6,8 @@
   const WX = { clear: 'Clear', mud: 'Mud', frost: 'Frost', winter: 'Winter' };
   const WXNOTE = { mud: 'Mud season: panzers move 1 and cannot exploit.', winter: 'Deep winter: German attacks are at −1.', frost: 'The ground has frozen: movement is back to normal.', clear: 'The weather has cleared.' };
   const KEY = 'barbarossa.save.v2';
+  const ZC = { N: '#2f6fb0', C: '#7a4fa3', S: '#8a5a2b' }; // rail line colours, kept apart from the green/amber/red of supply
+  const zoneOf = (n) => G.ZONE[n] || (by[n].o === 'F' ? null : G.HOME[n]);
   const OWN = { G: 'Germany', F: 'Finland', R: 'Romania', H: 'Hungary', S: 'Soviet Union' };
   const NS = 'http://www.w3.org/2000/svg', svg = document.getElementById('map');
   const $ = (id) => document.getElementById(id);
@@ -21,12 +23,15 @@
     const p = el('path', { d: t.d, fill: FILL[t.o], 'fill-rule': 'evenodd', class: 't' + (t.o === 'X' ? ' x' : '') }, gT);
     paths[t.n] = p; p.dataset.n = t.n;
     if (t.f.includes('marsh')) el('path', { d: t.d, fill: 'url(#marsh)', 'pointer-events': 'none' }, gM);
+    if (t.o !== 'X' && zoneOf(t.n)) el('path', { d: t.d, fill: ZC[zoneOf(t.n)], opacity: 0.3, 'pointer-events': 'none' }, gM);
   });
+  if (D.zb) { el('path', { d: D.zb, class: 'zb1' }, gR); el('path', { d: D.zb, class: 'zb2' }, gR); }
   for (const k in D.rivers) el('path', { d: 'M' + D.rivers[k].map((p) => p.join(',')).join('L'), fill: 'none', stroke: '#4f86b5', 'stroke-width': 2.5, opacity: 0.8, 'pointer-events': 'none' }, gR);
   D.T.forEach((t) => {
     if (t.o === 'X') return;
     const obj = t.f.includes('obj');
     el('text', { x: t.xy[0], y: t.xy[1] - 12, 'text-anchor': 'middle', class: 'lab' + (obj ? ' obj' : '') }, gN).textContent = (obj ? '★ ' : '') + t.n + (t.f.includes('river') ? ' ≈' : '');
+    if (zoneOf(t.n)) el('text', { x: t.xy[0], y: t.xy[1] + 22, 'text-anchor': 'middle', class: 'zl', fill: ZC[zoneOf(t.n)] }, gN).textContent = G.LINES[zoneOf(t.n)].name;
   });
 
   // ---- game state ----
@@ -50,7 +55,7 @@
     while (gU.firstChild) gU.removeChild(gU.firstChild);
     while (gL.firstChild) gL.removeChild(gL.firstChild);
     const sup = G.supplyInfo(S, D), seenE = {};
-    for (const a of sup.net) { if (by[a].o !== 'S') continue; for (const b of G.nbrs(D, a)) { if (!sup.net.has(b) || seenE[b + '|' + a]) continue; seenE[a + '|' + b] = 1; const A = by[a].xy, B = by[b].xy; el('path', { d: 'M' + A + 'L' + B, class: 'rl1' }, gL); el('path', { d: 'M' + A + 'L' + B, class: 'rl2' }, gL); } }
+    for (const a of sup.net) { if (by[a].o !== 'S') continue; for (const b of G.nbrs(D, a)) { if (!sup.net.has(b) || seenE[b + '|' + a]) continue; seenE[a + '|' + b] = 1; const A = by[a].xy, B = by[b].xy; el('path', { d: 'M' + A + 'L' + B, class: 'rl1', stroke: ZC[zoneOf(a)] || '#1f2326' }, gL); el('path', { d: 'M' + A + 'L' + B, class: 'rl2' }, gL); } }
     const dest = sel ? destinations() : {}, mvPhase = S.phase === 'move1' || S.phase === 'move2';
     const prev = S.phase === 'logistics' ? G.supplyStatus(S, D, S.alloc).st : null;
     for (const t of D.T) {
@@ -114,12 +119,14 @@
   function report() {
     const info = G.supplyInfo(S, D), lines = G.linePlan(S, D, info), al = S.alloc || G.defaultAlloc(S, lines), res = G.supplyStatus(S, D, al, info, lines);
     const used = Object.keys(lines).filter((k) => lines[k].pool).reduce((a, k) => a + al[k], 0);
-    let h = '<h2>Logistics report</h2><p>' + G.dateOf(S.turn) + ' · ' + G.poolNow(S) + ' trains to share · ' + (G.poolNow(S) - used) + ' unassigned · fuel ' + S.fuel + ' (+' + G.fuelIncome(S) + ' a turn)</p><div class="rows">';
+    let h = '<h2>Logistics report</h2><p>' + G.dateOf(S.turn) + ' · ' + G.poolNow(S) + ' trains to share' + (G.powTrains(S) ? ' (after ' + G.powTrains(S) + ' feeding prisoners)' : '') + ' · ' + (G.poolNow(S) - used) + ' unassigned · fuel ' + S.fuel + ' (+' + G.fuelIncome(S) + ' a turn)</p><div class="rows">';
     for (const k of ['N', 'C', 'S']) { const L = lines[k], sh = res.short[k];
-      h += '<div class="row ln"><span class="nm">' + L.name + ' <small>needs ' + L.demand + ' · carries ' + L.ceiling + (L.head && L.depth ? ' to ' + L.head : '') + '</small><br><small class="' + (sh ? 'bad' : 'ok') + '">' + (sh ? sh + ' piece' + (sh > 1 ? 's' : '') + ' go short' : 'all supplied') + '</small></span><button type="button" class="st" data-line="' + k + '" data-d="-1" aria-label="Fewer trains to ' + L.name + '">−</button><b class="q">' + al[k] + '</b><button type="button" class="st" data-line="' + k + '" data-d="1" aria-label="More trains to ' + L.name + '">+</button></div>'; }
+      h += '<div class="row ln"><span class="nm"><i class="sw" style="background:' + ZC[k] + '"></i>' + L.name + ' <small>needs ' + L.demand + ' · carries ' + L.ceiling + (L.head && L.depth ? ' to ' + L.head : '') + '</small><br><small class="' + (sh ? 'bad' : 'ok') + '">' + (sh ? sh + ' piece' + (sh > 1 ? 's' : '') + ' go short' : 'all supplied') + '</small></span><button type="button" class="st" data-line="' + k + '" data-d="-1" aria-label="Fewer trains to ' + L.name + '">−</button><b class="q">' + al[k] + '</b><button type="button" class="st" data-line="' + k + '" data-d="1" aria-label="More trains to ' + L.name + '">+</button></div>'; }
     h += '</div>';
+    { const p = S.todt && S.todt.pow; if (p && (p.seen || p.held)) { const feed = p.policy === 'feed', cost = Math.ceil(p.held / 4), west = p.moving.reduce((a, m) => a + m.n, 0);
+      h += '<div class="item"><h3>Prisoners of war: ' + p.held + ' piece' + (p.held === 1 ? '' : 's') + ' held</h3><p>' + (feed ? 'You are feeding them and moving them west. That takes <b>' + cost + ' train' + (cost === 1 ? '' : 's') + '</b> out of your pool this turn. ' + west + ' on the way, ' + p.labour + ' at work in German industry (+' + G.labourBonus(S) + ' Industry).' : 'They are in open camps with almost no food, at no cost in trains. ' + p.dead + ' piece' + (p.dead === 1 ? '' : 's') + ' worth have died. Soviet troops now surrender ' + Math.round((S.surr || 0.67) * 100) + '% of the time when cut off.') + '</p><div class="prio"><button type="button" data-pow="feed" class="' + (feed ? 'on' : '') + '">Feed, move west</button><button type="button" data-pow="neglect" class="' + (feed ? '' : 'on') + '">Leave in camps</button></div><p class="hint">Feeding costs 1 train a turn for every 4 pieces held. Two pieces a turn go west and reach the factories about 2 months later: +1 Industry for every 5, up to +3. Left in the camps, half of those held die each turn and the surrender rate falls 3 points a turn, down to 35%.</p></div>'; } }
     h += '<div class="prio"><span>Priority</span>' + [['', 'Even'], ['N', 'North'], ['C', 'Centre'], ['S', 'South']].map(([k, n]) => '<button type="button" data-prio="' + k + '" class="' + ((S.prio || '') === k ? 'on' : '') + '">' + n + '</button>').join('') + '</div>';
-    h += '<p class="hint">Bars under your counters show the result: <b class="k f">green</b> supplied, <b class="k s">amber</b> strained, <b class="k o">red</b> out of supply. A line carries less the deeper its railhead. Supply only matters beyond the 1941 Soviet border: any piece on Axis home soil is supplied. Romanian, Hungarian and Italian troops count like German ones, on the South line. Finnish troops supply themselves. Tap a territory for detail.</p><button type="button" class="next" id="signoff">Sign off plan and move</button>' + (S.todt && S.todt.last !== S.turn && S.todt.emTurn !== S.turn ? '<button type="button" class="link" id="emerg">Call an emergency meeting with ' + G.minister(S) + '</button>' : '');
+    h += '<p class="hint">Bars under your counters show the result: <b class="k f">green</b> supplied, <b class="k s">amber</b> strained, <b class="k o">red</b> out of supply. Heavy dashed lines are the army group boundaries, and each territory is tinted and labelled with the line that feeds it: where a piece stands decides which line supplies it. A line carries less the deeper its railhead. Supply only matters beyond the 1941 Soviet border: any piece on Axis home soil is supplied. Romanian, Hungarian and Italian troops count like German ones, on the South line. Finnish troops supply themselves. Tap a territory for detail.</p><button type="button" class="next" id="signoff">Sign off plan and move</button>' + (S.todt && S.todt.last !== S.turn && S.todt.emTurn !== S.turn ? '<button type="button" class="link" id="emerg">Call an emergency meeting with ' + G.minister(S) + '</button>' : '');
     return h;
   }
   function sheet() {
@@ -132,7 +139,7 @@
     const tags = [own ? (t.o === 'S' ? 'Captured' : OWN[t.o]) : 'Soviet Union'];
     if (t.f.includes('obj')) tags.push('objective'); if (t.f.includes('src')) tags.push('supply source'); if (t.f.includes('marsh')) tags.push('marsh, no armor'); if (t.f.includes('river')) tags.push('river line: defenders +1 in round 1');
     if (own) { const d = sup0.dist[sel]; tags.push(S.rail[sel] && sup0.net.has(sel) ? 'rail' : d === undefined ? 'no rail link' : d + ' from rail'); }
-    if (own && sup0.lineOf[sel]) tags.push(G.LINES[sup0.lineOf[sel]].name + ' line');
+    if (zoneOf(sel) && t.o === 'S') tags.push('<b style="color:' + ZC[zoneOf(sel)] + '">' + G.LINES[zoneOf(sel)].name + ' line</b>');
     { const ls = G.lootState(S, D, sel); if (ls) tags.push(ls === 'fresh' ? 'plunder untouched' : ls === 'active' ? 'infantry live off the land for ' + G.lootLeft(S, sel) + ' more turn' + (G.lootLeft(S, sel) > 1 ? 's' : '') : 'picked clean'); }
     if (us.some((u) => u.strained)) tags.push('strained: attack −1, no exploitation');
     if (us.some((u) => u.oos)) tags.push('cut off: fights at −1');
@@ -155,6 +162,7 @@
     if (e.target.closest('#next')) return nextReady();
     if (e.target.closest('#toreport')) return select(null);
     if (e.target.closest('#emerg')) return startMeeting(true);
+    { const pw = e.target.closest('[data-pow]'); if (pw) { S.todt.pow.policy = pw.dataset.pow; S.todt.done.pow = S.todt.done.pow || pw.dataset.pow; S.alloc = G.defaultAlloc(S, G.linePlan(S, D)); sheet(); return draw(); } }
     { const a = e.target.closest('[data-line]'); if (a) { G.setAlloc(S, D, a.dataset.line, +a.dataset.d); sheet(); return draw(); } const pr = e.target.closest('[data-prio]'); if (pr) { G.setPriority(S, D, pr.dataset.prio); sheet(); return draw(); } if (e.target.closest('#signoff')) { G.signOff(S, D); undo = []; return select(null); } }
     if (e.target.id === 'newgame') { if (!wipe) { wipe = true; return sheet(); } wipe = false; S = G.newGame(D); undo = []; return select(null); }
     const b = e.target.closest('.st'); if (!b) return;
@@ -240,7 +248,7 @@
       else { const e = G.eta(S, k); y = 'A piece costs ' + G.costOf(S, k) + (P.man ? ' and ' + P.man + ' manpower' : '') + ', at least ' + (P.delay / 2) + ' months. ' + (b ? 'Current one ' + Math.min(b.paid, G.costOf(S, k)) + '/' + G.costOf(S, k) + (e ? ', due ' + d(e) : ', stalled') : n ? 'A new one starts now' : 'Nothing building'); }
       h += '<div class="row ln"><span class="nm">' + P.name + (t.penalty[k] ? ' <small class="bad">−25% next month</small>' : '') + '<br><small>' + y + '</small></span><button type="button" class="st" data-m="alloc" data-k="' + k + '" data-d="-1" aria-label="Less to ' + P.name + '">−</button><b class="q">' + n + '</b><button type="button" class="st" data-m="alloc" data-k="' + k + '" data-d="1" aria-label="More to ' + P.name + '">+</button></div>'; }
     h += '</div>' + seg('New units arrive at', t.dest, [['East Prussia', 'E. Prussia'], ['Warsaw', 'Warsaw'], ['Lublin', 'Lublin']]) + seg('Railway focus', t.focus, [['N', 'North'], ['C', 'Centre'], ['S', 'South']]);
-    if (t.done.pow) h += seg('Prisoners', t.pow.policy, [['feed', 'Feed, move west'], ['neglect', 'Leave in camps']]);
+    if (t.done.pow || t.pow.seen) h += seg('Prisoners', t.pow.policy, [['feed', 'Feed, move west'], ['neglect', 'Leave in camps']]);
     for (const id in (!em && t.agenda) || {}) { const A = G.AGENDA[id], ch = t.agenda[id];
       h += '<div class="item"><h3>On the agenda: ' + A.title + '</h3><p>' + A.text + '</p>' + A.opts.map(([v, n, note]) => '<button type="button" data-m="agenda" data-id="' + id + '" data-v="' + v + '" class="opt' + (ch === v ? ' on' : '') + '"><b>' + n + '</b><span>' + note + '</span></button>').join('') + '</div>'; }
     const open = !em && Object.keys(t.agenda || {}).filter((id) => !t.agenda[id]).length, over = -G.budgetLeft(S);

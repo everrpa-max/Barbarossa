@@ -38,6 +38,13 @@
     if (md >= 1109 && md <= 1130) return 'frost';
     return 'clear';
   }
+  // which army group's rail line feeds each Soviet territory: fixed by geography, so position alone decides who supplies a piece
+  const ZONES = {
+    N: ['Kaunas', 'Riga', 'Daugavpils', 'Tallinn', 'Pskov', 'Luga', 'Leningrad', 'Novgorod', 'Demyansk', 'Tikhvin', 'Vyborg', 'Petrozavodsk', 'Medvezhyegorsk', 'Belomorsk', 'Vologda'],
+    C: ['Vilnius', 'Grodno', 'Bialystok', 'Brest', 'Baranovichi', 'Minsk', 'Pinsk Marshes', 'Bobruisk', 'Polotsk', 'Vitebsk', 'Mogilev', 'Gomel', 'Smolensk', 'Roslavl', 'Velikiye Luki', 'Rzhev', 'Kalinin', 'Vyazma', 'Bryansk', 'Kaluga', 'Moscow', 'Tula', 'Orel', 'Yaroslavl', 'Vladimir'],
+    S: ['Lvov', 'Lutsk', 'Zhitomir', 'Vinnitsa', 'Kiev', 'Uman', 'Kishinev', 'Odessa', 'Chernigov', 'Konotop', 'Cherkassy', 'Poltava', 'Nikolaev', 'Dnepropetrovsk', 'Zaporozhye', 'Crimea', 'Kharkov', 'Kursk', 'Stalino', 'Rostov', 'Voronezh', 'Millerovo'],
+  };
+  const ZONE = {}; for (const k in ZONES) for (const n of ZONES[k]) ZONE[n] = k;
   let rng = Math.random;
   const d6 = () => 1 + Math.floor(rng() * 6);
 
@@ -202,8 +209,8 @@
     for (const n in HOME) if (s.ctrl[n] === 'A' && s.rail[n]) { net.add(n); depth[n] = 0; q.push(n); }
     while (q.length) { const t = q.shift(); for (const n of nbrs(D, t)) if (s.ctrl[n] === 'A' && s.rail[n] && !net.has(n)) { net.add(n); depth[n] = depth[t] + 1; q.push(n); } }
     const dist = {}, root = {}, lineOf = {}, q2 = [];
-    for (const n of [...net].sort((a, b) => depth[a] - depth[b])) { dist[n] = 0; root[n] = n; lineOf[n] = s.rail[n]; q2.push(n); }
-    while (q2.length) { const t = q2.shift(); for (const n of nbrs(D, t)) if (s.ctrl[n] === 'A' && dist[n] === undefined) { dist[n] = dist[t] + 1; root[n] = root[t]; lineOf[n] = lineOf[t]; q2.push(n); } }
+    for (const n of [...net].sort((a, b) => depth[a] - depth[b])) { dist[n] = 0; root[n] = n; lineOf[n] = ZONE[n] || HOME[n] || s.rail[n]; q2.push(n); }
+    while (q2.length) { const t = q2.shift(); for (const n of nbrs(D, t)) if (s.ctrl[n] === 'A' && dist[n] === undefined) { dist[n] = dist[t] + 1; root[n] = root[t]; lineOf[n] = ZONE[n] || HOME[n] || lineOf[t]; q2.push(n); } }
     const R = weather(s.turn) === 'mud' ? REACH - 1 : REACH, level = {};
     for (const n in s.ctrl) if (s.ctrl[n] === 'A') level[n] = dist[n] === undefined ? 'out' : dist[n] <= R ? 'full' : dist[n] === R + 1 ? 'strained' : 'out';
     return { net, depth, dist, root, lineOf, level, range: R };
@@ -572,7 +579,7 @@
   function openMeeting(s, emergency) {
     const t = s.todt;
     if (!emergency && !t.agenda) { // pick this month's pointed items: anything at the end of its window, plus one more at random
-      const live = Object.keys(AGENDA).filter((id) => !t.done[id] && s.turn >= AGENDA[id].from && s.turn <= AGENDA[id].to);
+      const live = Object.keys(AGENDA).filter((id) => !t.done[id] && !(id === 'pow' && !t.pow.seen && s.turn + 2 <= AGENDA.pow.to) && s.turn >= AGENDA[id].from && s.turn <= AGENDA[id].to);
       const must = live.filter((id) => s.turn + 2 > AGENDA[id].to), rest = live.filter((id) => !must.includes(id));
       const pick = must.slice(0, 2); if (pick.length < 1 && rest.length) pick.push(rest[Math.floor(rng() * rest.length)]);
       t.agenda = {}; for (const id of pick) t.agenda[id] = null;
@@ -667,6 +674,6 @@
     if (fixed) { report.arrivals.push(fixed + ' damaged piece' + (fixed > 1 ? 's' : '') + ' repaired'); t.repaired += fixed; }
     t.fx = t.fx.filter((f) => f.until >= s.turn);
   }
-  const api = { TYPES, ORDER, FIN_OK, newGame, nbrs, sideOf, ground, enemyUnits, val, blocked, movable, move, snapshot, restore, airInRange, startBattle, rollRound, endBattle, nextPhase, supplied, pockets, sovietPhase, newTurn, dateOf, objectives, weather, frontDist, supplyInfo, migrate, forecast, lootState, lootLeft, linePlan, defaultAlloc, supplyStatus, setAlloc, setPriority, signOff, LINES, PROD, PLINES, HIST, AGENDA, minister, speer, costOf, industry, labourBonus, budgetLeft, poolNow, fuelIncome, meetingDue, eta, openMeeting, todtAlloc, pipeOptions, pipeAction, agendaChoose, closeMeeting, powTrains, MAN, fuelCost, FUEL_IN, WEAR_MAX, setRng: (f) => (rng = f) };
+  const api = { TYPES, ORDER, FIN_OK, newGame, nbrs, sideOf, ground, enemyUnits, val, blocked, movable, move, snapshot, restore, airInRange, startBattle, rollRound, endBattle, nextPhase, supplied, pockets, sovietPhase, newTurn, dateOf, objectives, weather, frontDist, supplyInfo, migrate, forecast, lootState, lootLeft, linePlan, defaultAlloc, supplyStatus, setAlloc, setPriority, signOff, LINES, ZONE, HOME, PROD, PLINES, HIST, AGENDA, minister, speer, costOf, industry, labourBonus, budgetLeft, poolNow, fuelIncome, meetingDue, eta, openMeeting, todtAlloc, pipeOptions, pipeAction, agendaChoose, closeMeeting, powTrains, MAN, fuelCost, FUEL_IN, WEAR_MAX, setRng: (f) => (rng = f) };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Game = api;
 })(typeof window !== 'undefined' ? window : globalThis);

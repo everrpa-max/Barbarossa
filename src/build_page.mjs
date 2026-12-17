@@ -3,7 +3,12 @@ const here=new URL('.',import.meta.url).pathname;
 const m=JSON.parse(fs.readFileSync(here+'map.json'));
 const RIVER=['Riga','Daugavpils','Polotsk','Vitebsk','Mogilev','Kiev','Cherkassy','Dnepropetrovsk','Zaporozhye'];
 const T=m.terr.map(t=>({n:t.name,o:t.owner,f:t.flags.concat(RIVER.includes(t.name)?['river']:[]),xy:t.xy,d:t.mp.map(poly=>poly.map(r=>'M'+r.map(p=>p.join(',')).join('L')+'Z').join('')).join(''),u:SETUP[t.name]||null}));
-const data={W:m.W,H:m.H,T,adj:m.adj,rivers:m.rivers};
+import {createRequire} from 'module'; const G=createRequire(import.meta.url)('./game.js');
+// army group boundaries: the borders shared by neighbouring territories that sit on different rail lines
+const zoneOf=n=>G.ZONE[n]||G.HOME[n]; const edges={};
+for(const t of m.terr){ if(t.owner==='X'||t.owner==='F') continue; const set=new Set(); for(const poly of t.mp) for(const r of poly) for(let i=0;i<r.length-1;i++){ const a=r[i].join(','), b=r[i+1].join(','); set.add(a<b?a+'|'+b:b+'|'+a); } edges[t.name]=set; }
+const zb=[]; for(const a in edges) for(const b of m.adj[a]) if(a<b && edges[b] && zoneOf(a) && zoneOf(b) && zoneOf(a)!==zoneOf(b)) for(const e of edges[a]) if(edges[b].has(e)) zb.push('M'+e.replace('|','L'));
+const data={W:m.W,H:m.H,T,adj:m.adj,rivers:m.rivers,zb:zb.join('')};
 const html=`<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
@@ -38,7 +43,10 @@ svg{width:100%;height:100%;display:block;touch-action:none;user-select:none;-web
 .lab{font-size:10px;fill:var(--ink);paint-order:stroke;stroke:#fff;stroke-width:2.5px;stroke-opacity:.6;pointer-events:none}
 .lab.obj{font-size:12px;font-weight:700}
 .cn{font-size:11px;font-weight:700;fill:#fff} g.c{pointer-events:none}
-.rl1{stroke:#1f2326;stroke-width:3.2;fill:none;pointer-events:none}.rl2{stroke:#fff;stroke-width:1.6;stroke-dasharray:5 5;fill:none;pointer-events:none}
+.zb1{fill:none;stroke:#fff;stroke-width:6;stroke-linecap:round;opacity:.85;pointer-events:none;vector-effect:non-scaling-stroke}.zb2{fill:none;stroke:#1f2326;stroke-width:2.5;stroke-dasharray:9 6;stroke-linecap:round;pointer-events:none;vector-effect:non-scaling-stroke}
+.zl{font-size:7.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;pointer-events:none;paint-order:stroke;stroke:#fff;stroke-width:2px;stroke-opacity:.7}
+.sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px}
+.rl1{stroke:#1f2326;stroke-width:3.6;fill:none;pointer-events:none}.rl2{stroke:#fff;stroke-width:1.6;stroke-dasharray:5 5;fill:none;pointer-events:none}
 .loot{stroke:#fff;stroke-width:.8;pointer-events:none}.loot.fresh,.loot.active{fill:#3c9a52}.loot.spent{fill:none;stroke:#8a8a8a;stroke-width:1.2}.lootn{font-size:8px;font-weight:700;fill:#1f5a2c;pointer-events:none}
 .cr{stroke:#fff;stroke-width:1}.free .cr{stroke-width:2}.spent{opacity:.42}.atkc .cr{stroke:var(--hi);stroke-width:2.5}.cut .cr{stroke-dasharray:3 2}
 #toast{position:absolute;left:12px;right:12px;bottom:12px;background:var(--ink);color:#fff;font-size:14px;padding:10px 12px;border-radius:8px;text-align:center}

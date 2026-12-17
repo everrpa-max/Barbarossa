@@ -97,9 +97,9 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
   const FIN_OK = ['Helsinki', 'Finnish Karelia', 'Kajaani', 'Vyborg', 'Petrozavodsk', 'Medvezhyegorsk'];
   const SURRENDER = 0.67;
   const FUEL_START = 60, FUEL_IN = 14, FUEL_CAP = 80, WEAR_MAX = 10, WEAR_REST = 3, FORAGE_TURNS = 2;
-  // rail lines: three German lines share one pool of trains; Romania and Finland run their own
+  // rail lines: every line draws on the one German pool of trains. Minor allies supply themselves only on their own soil
   const TRAINS = 40, LINE_BASE = 22, LINE_DROP = 2, LINE_MIN = 4;
-  const LINES = { N: { name: 'North', pool: 1 }, C: { name: 'Centre', pool: 1 }, S: { name: 'South', pool: 1 }, R: { name: 'Romania', own: 8 }, F: { name: 'Finland', own: 7 } };
+  const LINES = { N: { name: 'North', pool: 1 }, C: { name: 'Centre', pool: 1 }, S: { name: 'South', pool: 1 }, R: { name: 'Romania', pool: 1, base: 12, min: 3 }, F: { name: 'Finland', pool: 1, base: 8, min: 3 } };
   const HOME = { 'East Prussia': 'N', Suwalki: 'C', Warsaw: 'C', Siedlce: 'C', Lublin: 'S', Rzeszow: 'S', Hungary: 'S', Iasi: 'R', Galati: 'R', Helsinki: 'F', 'Finnish Karelia': 'F', Kajaani: 'F' };
   // historical arrivals until the production layer replaces the Axis side
   const AX_REINF = { 2: [['G_inf', 2, 'Warsaw']], 3: [['G_inf', 1, 'Warsaw'], ['G_inf', 1, 'Lublin']], 4: [['G_inf', 1, 'East Prussia'], ['G_inf', 1, 'Lublin'], ['I_inf', 1, 'Iasi']], 7: [['G_pz', 1, 'Warsaw']] };
@@ -136,6 +136,7 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
     return { id: s.uid++, type, steps: T.steps, mp: T.m, frozen: !!frozen };
   }
   const info = (D) => { if (!D._by) { D._by = {}; D.T.forEach((t) => (D._by[t.n] = t)); } return D._by; };
+  const terr = (D, n) => info(D)[n];
   const nbrs = (D, n) => D.adj[n].filter((x) => info(D)[x].o !== 'X');
   const sideOf = (u) => TYPES[u.type].side;
   const ground = (us) => us.filter((u) => u.steps > 0 && !TYPES[u.type].air);
@@ -301,11 +302,12 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
       for (const u of s.units[n]) {
         if (sideOf(u) !== 'A') continue; const T = TYPES[u.type];
         if (forage && !T.armor && !T.air) continue; // living off the land
+        if (T.nat !== 'G' && terr(D, n).o !== 'S') continue; // a minor ally on its own side of the June 1941 border feeds itself
         L.units.push({ u, n, far: info.depth[info.root[n]] + info.dist[n], need: need(u) }); L.demand += need(u);
         if (info.depth[info.root[n]] >= L.depth) { L.depth = info.depth[info.root[n]]; L.head = info.root[n]; }
       }
     }
-    for (const k in lines) { const L = lines[k]; L.demand = Math.ceil(L.demand); L.ceiling = L.pool ? Math.max(LINE_MIN, LINE_BASE - LINE_DROP * L.depth) : Math.max(3, LINES[k].own - L.depth); L.units.sort((a, b) => a.far - b.far); }
+    for (const k in lines) { const L = lines[k]; L.demand = Math.ceil(L.demand); L.ceiling = Math.max(LINES[k].min || LINE_MIN, (LINES[k].base || LINE_BASE) - LINE_DROP * L.depth); L.units.sort((a, b) => a.far - b.far); }
     return lines;
   }
   // even provision per piece on every line until a ceiling forces otherwise; a priority line is filled first
@@ -702,11 +704,11 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
     const info = G.supplyInfo(S, D), lines = G.linePlan(S, D, info), al = S.alloc || G.defaultAlloc(S, lines), res = G.supplyStatus(S, D, al, info, lines);
     const used = Object.keys(lines).filter((k) => lines[k].pool).reduce((a, k) => a + al[k], 0);
     let h = '<h2>Logistics report</h2><p>' + G.dateOf(S.turn) + ' · ' + S.pool + ' trains to share · ' + (S.pool - used) + ' unassigned · fuel ' + S.fuel + '</p><div class="rows">';
-    for (const k of ['N', 'C', 'S']) { const L = lines[k], sh = res.short[k];
+    for (const k of ['N', 'C', 'S', 'R', 'F']) { const L = lines[k], sh = res.short[k]; if (!L.demand && (k === 'R' || k === 'F')) continue;
       h += '<div class="row ln"><span class="nm">' + L.name + ' <small>needs ' + L.demand + ' · carries ' + L.ceiling + (L.head && L.depth ? ' to ' + L.head : '') + '</small><br><small class="' + (sh ? 'bad' : 'ok') + '">' + (sh ? sh + ' piece' + (sh > 1 ? 's' : '') + ' go short' : 'all supplied') + '</small></span><button type="button" class="st" data-line="' + k + '" data-d="-1" aria-label="Fewer trains to ' + L.name + '">−</button><b class="q">' + al[k] + '</b><button type="button" class="st" data-line="' + k + '" data-d="1" aria-label="More trains to ' + L.name + '">+</button></div>'; }
-    h += '</div><p class="hint">' + ['R', 'F'].map((k) => lines[k].name + ' runs its own trains: ' + (res.short[k] ? res.short[k] + ' short' : 'all supplied')).join('. ') + '.</p>';
+    h += '</div>';
     h += '<div class="prio"><span>Priority</span>' + [['', 'Even'], ['N', 'North'], ['C', 'Centre'], ['S', 'South']].map(([k, n]) => '<button type="button" data-prio="' + k + '" class="' + ((S.prio || '') === k ? 'on' : '') + '">' + n + '</button>').join('') + '</div>';
-    h += '<p class="hint">Bars under your counters show the result: <b class="k f">green</b> supplied, <b class="k s">amber</b> strained, <b class="k o">red</b> out of supply. A line carries less the deeper its railhead. Tap a territory for detail.</p><button type="button" class="next" id="signoff">Sign off plan and move</button>';
+    h += '<p class="hint">Bars under your counters show the result: <b class="k f">green</b> supplied, <b class="k s">amber</b> strained, <b class="k o">red</b> out of supply. A line carries less the deeper its railhead. Romanian, Finnish, Hungarian and Italian troops feed themselves at home, but draw on your trains once across the 1941 border. Tap a territory for detail.</p><button type="button" class="next" id="signoff">Sign off plan and move</button>';
     return h;
   }
   function sheet() {

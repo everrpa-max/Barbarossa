@@ -18,9 +18,9 @@
   const FIN_OK = ['Helsinki', 'Finnish Karelia', 'Kajaani', 'Vyborg', 'Petrozavodsk', 'Medvezhyegorsk'];
   const SURRENDER = 0.67;
   const FUEL_START = 60, FUEL_IN = 14, FUEL_CAP = 80, WEAR_MAX = 10, WEAR_REST = 3, FORAGE_TURNS = 2;
-  // rail lines: three German lines share one pool of trains; Romania and Finland run their own
+  // rail lines: every line draws on the one German pool of trains. Minor allies supply themselves only on their own soil
   const TRAINS = 40, LINE_BASE = 22, LINE_DROP = 2, LINE_MIN = 4;
-  const LINES = { N: { name: 'North', pool: 1 }, C: { name: 'Centre', pool: 1 }, S: { name: 'South', pool: 1 }, R: { name: 'Romania', own: 8 }, F: { name: 'Finland', own: 7 } };
+  const LINES = { N: { name: 'North', pool: 1 }, C: { name: 'Centre', pool: 1 }, S: { name: 'South', pool: 1 }, R: { name: 'Romania', pool: 1, base: 12, min: 3 }, F: { name: 'Finland', pool: 1, base: 8, min: 3 } };
   const HOME = { 'East Prussia': 'N', Suwalki: 'C', Warsaw: 'C', Siedlce: 'C', Lublin: 'S', Rzeszow: 'S', Hungary: 'S', Iasi: 'R', Galati: 'R', Helsinki: 'F', 'Finnish Karelia': 'F', Kajaani: 'F' };
   // historical arrivals until the production layer replaces the Axis side
   const AX_REINF = { 2: [['G_inf', 2, 'Warsaw']], 3: [['G_inf', 1, 'Warsaw'], ['G_inf', 1, 'Lublin']], 4: [['G_inf', 1, 'East Prussia'], ['G_inf', 1, 'Lublin'], ['I_inf', 1, 'Iasi']], 7: [['G_pz', 1, 'Warsaw']] };
@@ -57,6 +57,7 @@
     return { id: s.uid++, type, steps: T.steps, mp: T.m, frozen: !!frozen };
   }
   const info = (D) => { if (!D._by) { D._by = {}; D.T.forEach((t) => (D._by[t.n] = t)); } return D._by; };
+  const terr = (D, n) => info(D)[n];
   const nbrs = (D, n) => D.adj[n].filter((x) => info(D)[x].o !== 'X');
   const sideOf = (u) => TYPES[u.type].side;
   const ground = (us) => us.filter((u) => u.steps > 0 && !TYPES[u.type].air);
@@ -222,11 +223,12 @@
       for (const u of s.units[n]) {
         if (sideOf(u) !== 'A') continue; const T = TYPES[u.type];
         if (forage && !T.armor && !T.air) continue; // living off the land
+        if (T.nat !== 'G' && terr(D, n).o !== 'S') continue; // a minor ally on its own side of the June 1941 border feeds itself
         L.units.push({ u, n, far: info.depth[info.root[n]] + info.dist[n], need: need(u) }); L.demand += need(u);
         if (info.depth[info.root[n]] >= L.depth) { L.depth = info.depth[info.root[n]]; L.head = info.root[n]; }
       }
     }
-    for (const k in lines) { const L = lines[k]; L.demand = Math.ceil(L.demand); L.ceiling = L.pool ? Math.max(LINE_MIN, LINE_BASE - LINE_DROP * L.depth) : Math.max(3, LINES[k].own - L.depth); L.units.sort((a, b) => a.far - b.far); }
+    for (const k in lines) { const L = lines[k]; L.demand = Math.ceil(L.demand); L.ceiling = Math.max(LINES[k].min || LINE_MIN, (LINES[k].base || LINE_BASE) - LINE_DROP * L.depth); L.units.sort((a, b) => a.far - b.far); }
     return lines;
   }
   // even provision per piece on every line until a ceiling forces otherwise; a priority line is filled first

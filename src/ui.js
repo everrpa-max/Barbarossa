@@ -115,11 +115,11 @@
     const info = G.supplyInfo(S, D), lines = G.linePlan(S, D, info), al = S.alloc || G.defaultAlloc(S, lines), res = G.supplyStatus(S, D, al, info, lines);
     const used = Object.keys(lines).filter((k) => lines[k].pool).reduce((a, k) => a + al[k], 0);
     let h = '<h2>Logistics report</h2><p>' + G.dateOf(S.turn) + ' · ' + S.pool + ' trains to share · ' + (S.pool - used) + ' unassigned · fuel ' + S.fuel + '</p><div class="rows">';
-    for (const k of ['N', 'C', 'S']) { const L = lines[k], sh = res.short[k];
+    for (const k of ['N', 'C', 'S', 'R', 'F']) { const L = lines[k], sh = res.short[k]; if (!L.demand && (k === 'R' || k === 'F')) continue;
       h += '<div class="row ln"><span class="nm">' + L.name + ' <small>needs ' + L.demand + ' · carries ' + L.ceiling + (L.head && L.depth ? ' to ' + L.head : '') + '</small><br><small class="' + (sh ? 'bad' : 'ok') + '">' + (sh ? sh + ' piece' + (sh > 1 ? 's' : '') + ' go short' : 'all supplied') + '</small></span><button type="button" class="st" data-line="' + k + '" data-d="-1" aria-label="Fewer trains to ' + L.name + '">−</button><b class="q">' + al[k] + '</b><button type="button" class="st" data-line="' + k + '" data-d="1" aria-label="More trains to ' + L.name + '">+</button></div>'; }
-    h += '</div><p class="hint">' + ['R', 'F'].map((k) => lines[k].name + ' runs its own trains: ' + (res.short[k] ? res.short[k] + ' short' : 'all supplied')).join('. ') + '.</p>';
+    h += '</div>';
     h += '<div class="prio"><span>Priority</span>' + [['', 'Even'], ['N', 'North'], ['C', 'Centre'], ['S', 'South']].map(([k, n]) => '<button type="button" data-prio="' + k + '" class="' + ((S.prio || '') === k ? 'on' : '') + '">' + n + '</button>').join('') + '</div>';
-    h += '<p class="hint">Bars under your counters show the result: <b class="k f">green</b> supplied, <b class="k s">amber</b> strained, <b class="k o">red</b> out of supply. A line carries less the deeper its railhead. Tap a territory for detail.</p><button type="button" class="next" id="signoff">Sign off plan and move</button>';
+    h += '<p class="hint">Bars under your counters show the result: <b class="k f">green</b> supplied, <b class="k s">amber</b> strained, <b class="k o">red</b> out of supply. A line carries less the deeper its railhead. Romanian, Finnish, Hungarian and Italian troops feed themselves at home, but draw on your trains once across the 1941 border. Tap a territory for detail.</p><button type="button" class="next" id="signoff">Sign off plan and move</button>';
     return h;
   }
   function sheet() {

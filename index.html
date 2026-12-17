@@ -33,14 +33,13 @@ svg{width:100%;height:100%;display:block;touch-action:none;user-select:none;-web
 .lab.obj{font-size:12px;font-weight:700}
 .cn{font-size:11px;font-weight:700;fill:#fff} g.c{pointer-events:none}
 .rl1{stroke:#1f2326;stroke-width:3.2;fill:none;pointer-events:none}.rl2{stroke:#fff;stroke-width:1.6;stroke-dasharray:5 5;fill:none;pointer-events:none}
-.t.conv{stroke:#1f2326;stroke-width:2.5;stroke-dasharray:2 4}
-.strain .cr{stroke:var(--hi);stroke-dasharray:3 2}
+.loot{stroke:#fff;stroke-width:.8;pointer-events:none}.loot.fresh,.loot.active{fill:#3c9a52}.loot.spent{fill:none;stroke:#8a8a8a;stroke-width:1.2}.lootn{font-size:8px;font-weight:700;fill:#1f5a2c;pointer-events:none}
 .cr{stroke:#fff;stroke-width:1}.free .cr{stroke-width:2}.spent{opacity:.42}.atkc .cr{stroke:var(--hi);stroke-width:2.5}.cut .cr{stroke-dasharray:3 2}
 #toast{position:absolute;left:12px;right:12px;bottom:12px;background:var(--ink);color:#fff;font-size:14px;padding:10px 12px;border-radius:8px;text-align:center}
 </style>
 <div id="wrap"><svg id="map" role="img" aria-label="Game map"></svg><div id="toast" hidden></div></div>
 <style>
-#sheet{background:#fff;border-top:2px solid var(--ink);padding:10px 16px 14px;min-height:118px;max-height:40%;overflow:auto}
+#sheet{background:#fff;border-top:2px solid var(--ink);padding:10px 16px 14px;min-height:118px;max-height:52%;overflow:auto}
 #sheet h2,#card h2{font-size:17px;margin:0 0 2px} #sheet p,#card p{margin:0 0 8px;font-size:13px;color:#555}
 .units{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:14px;margin-bottom:8px} .units i{font-style:normal;color:#8a6d1f}
 .rows{display:flex;flex-direction:column;gap:6px;margin-bottom:8px}
@@ -48,6 +47,9 @@ svg{width:100%;height:100%;display:block;touch-action:none;user-select:none;-web
 .row small{color:#777;font-size:12px;margin-left:4px} .q{text-align:center;font-variant-numeric:tabular-nums}
 .st{height:36px;border:1px solid #bbb;background:var(--paper);border-radius:8px;font-size:20px;line-height:1}
 .hint{font-size:12.5px!important}
+.k{font-weight:700}.k.f{color:#2f7d43}.k.s{color:#b9770f}.k.o{color:#d0281c}.k.g{color:#777}
+.row.ln small.bad{color:#d0281c;font-weight:700}.row.ln small.ok{color:#2f7d43}
+.prio{display:flex;align-items:center;gap:6px;margin:4px 0 8px;font-size:13px}.prio button{flex:1;min-height:34px;border:1px solid #bbb;background:var(--paper);border-radius:8px;font-size:13px}.prio button.on{background:var(--ink);color:#fff;border-color:var(--ink);font-weight:700}
 .next{display:block;width:100%;min-height:40px;margin:2px 0 8px;border:1px solid var(--ink);background:var(--ink);color:#fff;border-radius:10px;font-size:14px;font-weight:700}.next small{font-weight:400;opacity:.8;margin-left:6px}.next.alt{background:#fff;color:var(--ink)}.next:disabled{background:var(--paper);color:#777;border-color:#ccc;font-weight:400}
 </style>
 <section id="sheet" aria-live="polite"></section>
@@ -95,6 +97,10 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
   const FIN_OK = ['Helsinki', 'Finnish Karelia', 'Kajaani', 'Vyborg', 'Petrozavodsk', 'Medvezhyegorsk'];
   const SURRENDER = 0.67;
   const FUEL_START = 60, FUEL_IN = 14, FUEL_CAP = 80, WEAR_MAX = 10, WEAR_REST = 3, FORAGE_TURNS = 2;
+  // rail lines: three German lines share one pool of trains; Romania and Finland run their own
+  const TRAINS = 40, LINE_BASE = 22, LINE_DROP = 2, LINE_MIN = 4;
+  const LINES = { N: { name: 'North', pool: 1 }, C: { name: 'Centre', pool: 1 }, S: { name: 'South', pool: 1 }, R: { name: 'Romania', own: 8 }, F: { name: 'Finland', own: 7 } };
+  const HOME = { 'East Prussia': 'N', Suwalki: 'C', Warsaw: 'C', Siedlce: 'C', Lublin: 'S', Rzeszow: 'S', Hungary: 'S', Iasi: 'R', Galati: 'R', Helsinki: 'F', 'Finnish Karelia': 'F', Kajaani: 'F' };
   // historical arrivals until the production layer replaces the Axis side
   const AX_REINF = { 2: [['G_inf', 2, 'Warsaw']], 3: [['G_inf', 1, 'Warsaw'], ['G_inf', 1, 'Lublin']], 4: [['G_inf', 1, 'East Prussia'], ['G_inf', 1, 'Lublin'], ['I_inf', 1, 'Iasi']], 7: [['G_pz', 1, 'Warsaw']] };
   const SOV_RIFLE = { 1: 4, 2: 8, 3: 8, 4: 7, 5: 7, 6: 7, 7: 1, 8: 1, 9: 3, 10: 3, 11: 3, 12: 3, 13: 3, 14: 3 }; // new armies at about 1.5 pieces each
@@ -112,18 +118,17 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
   const d6 = () => 1 + Math.floor(rng() * 6);
 
   function newGame(D) {
-    const s = { turn: 1, phase: 'move1', ctrl: {}, units: {}, battles: {}, uid: 1, lost: { A: 0, S: 0, surr: 0 }, fuel: FUEL_START, rail: {}, cap: {}, railLeft: 3 };
+    const s = { turn: 1, phase: 'move1', ctrl: {}, units: {}, battles: {}, uid: 1, lost: { A: 0, S: 0, surr: 0 }, fuel: FUEL_START, rail: {}, cap: {}, loot: {}, pool: TRAINS, prio: null, alloc: null };
     for (const t of D.T) {
       if (t.o === 'X') continue;
       s.ctrl[t.n] = t.o === 'S' ? 'S' : 'A';
-      if (t.o !== 'S') s.rail[t.n] = true;
+      if (t.o !== 'S') s.rail[t.n] = HOME[t.n] || 'C';
       s.units[t.n] = [];
       for (const k in t.u || {}) {
         const type = t.o === 'S' ? (k === 'a' ? 'S_mech' : 'S_rifle') : SETUP_MAP[k];
         for (let i = 0; i < t.u[k]; i++) s.units[t.n].push(mkUnit(s, type, LATE.includes(t.n)));
       }
     }
-    s.railBase = Object.keys(s.rail);
     return s;
   }
   function mkUnit(s, type, frozen) {
@@ -170,10 +175,10 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
     for (const u of s.units[from].slice()) {
       if (!ids.includes(u.id) || blocked(s, D, u, from, to)) continue;
       s.units[from].splice(s.units[from].indexOf(u), 1);
-      s.fuel -= fuelCost(u); u.moved = true; if (TYPES[u.type].armor) u.wear = (u.wear || 0) + (s.phase === 'move2' ? 2 : 1);
+      s.fuel -= fuelCost(u); u.moved = true; u.active = true; if (TYPES[u.type].armor) u.wear = (u.wear || 0) + (s.phase === 'move2' ? 2 : 1);
       if (s.ctrl[to] === 'A') { u.mp -= 1; if (TYPES[u.type].air) u.rebased = true; s.units[to].push(u); }
       else if (enemyUnits(s, to, 'A').length) { u.mp = 0; u.from = from; (s.battles[to] = s.battles[to] || []).push(u); }
-      else { u.mp -= 1; s.ctrl[to] = 'A'; s.cap[to] = s.turn; s.units[to].push(u); }
+      else { u.mp -= 1; s.ctrl[to] = 'A'; s.cap[to] = s.turn; if (s.loot[to] === undefined) s.loot[to] = s.turn; s.units[to].push(u); }
       moved.push(u.id);
     }
     return moved;
@@ -235,7 +240,8 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
     if (b.result === 'won') {
       for (const u of s.units[b.target].slice()) if (sideOf(u) !== b.attSide) displace(s, b.target, u); // e.g. air caught on the ground
       s.ctrl[b.target] = b.attSide;
-      if (b.attSide === 'A') s.cap[b.target] = s.turn; else delete s.rail[b.target];
+      if (b.attSide === 'A') { s.cap[b.target] = s.turn; if (s.loot[b.target] === undefined) s.loot[b.target] = s.turn; } else delete s.rail[b.target];
+      for (const u of b.att.concat(b.def)) u.active = true;
       for (const u of alive) { if (b.attSide === 'A' && s.phase === 'combat1' && TYPES[u.type].armor) u.exploit = true; delete u.from; s.units[b.target].push(u); }
     } else for (const u of alive) { const home = u.from; delete u.from; s.units[home].push(u); }
     for (const x of b.air) { x.u.used = true; s.fuel = Math.max(0, s.fuel - 1); }
@@ -263,20 +269,95 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
     while (q.length) { const t = q.shift(); for (const n of nbrs(D, t)) if (s.ctrl[n] === side && !ok.has(n)) { ok.add(n); q.push(n); } }
     return ok;
   }
-  // ---- Axis logistics: converted rail, supply reach, fuel and wear ----
+  // ---- Axis logistics: rail lines, trains, supply reach, fuel and wear ----
   function supplyInfo(s, D) {
-    const net = new Set(), q = [];
-    for (const t of D.T) if (t.o !== 'X' && t.o !== 'S' && t.f.includes('src') && s.ctrl[t.n] === 'A' && s.rail[t.n]) { net.add(t.n); q.push(t.n); }
-    while (q.length) { const t = q.shift(); for (const n of nbrs(D, t)) if (s.ctrl[n] === 'A' && s.rail[n] && !net.has(n)) { net.add(n); q.push(n); } }
-    const dist = {}, q2 = []; for (const n of net) { dist[n] = 0; q2.push(n); }
-    while (q2.length) { const t = q2.shift(); for (const n of nbrs(D, t)) if (s.ctrl[n] === 'A' && dist[n] === undefined) { dist[n] = dist[t] + 1; q2.push(n); } }
+    const net = new Set(), depth = {}, q = [];
+    for (const n in HOME) if (s.ctrl[n] === 'A' && s.rail[n]) { net.add(n); depth[n] = 0; q.push(n); }
+    while (q.length) { const t = q.shift(); for (const n of nbrs(D, t)) if (s.ctrl[n] === 'A' && s.rail[n] && !net.has(n)) { net.add(n); depth[n] = depth[t] + 1; q.push(n); } }
+    const dist = {}, root = {}, lineOf = {}, q2 = [];
+    for (const n of [...net].sort((a, b) => depth[a] - depth[b])) { dist[n] = 0; root[n] = n; lineOf[n] = s.rail[n]; q2.push(n); }
+    while (q2.length) { const t = q2.shift(); for (const n of nbrs(D, t)) if (s.ctrl[n] === 'A' && dist[n] === undefined) { dist[n] = dist[t] + 1; root[n] = root[t]; lineOf[n] = lineOf[t]; q2.push(n); } }
     const R = weather(s.turn) === 'mud' ? 1 : 2, level = {};
     for (const n in s.ctrl) if (s.ctrl[n] === 'A') level[n] = dist[n] === undefined ? 'out' : dist[n] <= R ? 'full' : dist[n] === R + 1 ? 'strained' : 'out';
-    return { net, dist, level, range: R };
+    return { net, depth, dist, root, lineOf, level, range: R };
   }
-  // one territory per axis per turn: a conversion must touch the network as it stood when the turn began
-  const canConvert = (s, D, n) => s.phase === 'move1' && s.railLeft > 0 && s.ctrl[n] === 'A' && !s.rail[n] && nbrs(D, n).some((x) => (s.railBase || []).includes(x) && s.rail[x] && s.ctrl[x] === 'A');
-  function convert(s, D, n) { if (!canConvert(s, D, n)) return false; s.rail[n] = true; s.railLeft--; return true; }
+  // what a territory's supply would be if the Axis took it now
+  function forecast(s, D, n, info) {
+    info = info || supplyInfo(s, D);
+    if (s.ctrl[n] === 'A') return info.level[n];
+    let d = Infinity; for (const x of nbrs(D, n)) if (s.ctrl[x] === 'A' && info.dist[x] !== undefined) d = Math.min(d, info.dist[x] + 1);
+    return d <= info.range ? 'full' : d === info.range + 1 ? 'strained' : 'out';
+  }
+  const lootState = (s, D, n) => (info(D)[n].o !== 'S' ? null : s.loot[n] === undefined ? 'fresh' : s.turn - s.loot[n] <= FORAGE_TURNS ? 'active' : 'spent');
+  const lootLeft = (s, n) => FORAGE_TURNS - (s.turn - s.loot[n]) + 1;
+  const need = (u) => { const T = TYPES[u.type]; return T.air ? 1 : (T.armor ? 2 : 1) * (u.wasActive === false ? 0.5 : 1); };
+  // demand, ceiling and served units for every rail line
+  function linePlan(s, D, info) {
+    info = info || supplyInfo(s, D);
+    const lines = {}; for (const k in LINES) lines[k] = { id: k, name: LINES[k].name, pool: !!LINES[k].pool, demand: 0, depth: 0, head: null, units: [] };
+    for (const n in s.units) {
+      if (s.ctrl[n] !== 'A' || info.dist[n] === undefined || info.level[n] === 'out') continue;
+      const L = lines[info.lineOf[n]], forage = lootState(s, D, n) === 'active';
+      for (const u of s.units[n]) {
+        if (sideOf(u) !== 'A') continue; const T = TYPES[u.type];
+        if (forage && !T.armor && !T.air) continue; // living off the land
+        L.units.push({ u, n, far: info.depth[info.root[n]] + info.dist[n], need: need(u) }); L.demand += need(u);
+        if (info.depth[info.root[n]] >= L.depth) { L.depth = info.depth[info.root[n]]; L.head = info.root[n]; }
+      }
+    }
+    for (const k in lines) { const L = lines[k]; L.demand = Math.ceil(L.demand); L.ceiling = L.pool ? Math.max(LINE_MIN, LINE_BASE - LINE_DROP * L.depth) : Math.max(3, LINES[k].own - L.depth); L.units.sort((a, b) => a.far - b.far); }
+    return lines;
+  }
+  // even provision per piece on every line until a ceiling forces otherwise; a priority line is filled first
+  function defaultAlloc(s, lines) {
+    const al = {}, cap = {}; let pool = s.pool;
+    for (const k in lines) { const L = lines[k]; cap[k] = Math.min(L.ceiling, L.demand); al[k] = L.pool ? 0 : cap[k]; }
+    if (s.prio && lines[s.prio]) { al[s.prio] = Math.min(cap[s.prio], pool); pool -= al[s.prio]; }
+    while (pool > 0) {
+      let best = null, br = Infinity;
+      for (const k in lines) { if (!lines[k].pool || al[k] >= cap[k]) continue; const r = al[k] / lines[k].demand; if (r < br) { br = r; best = k; } }
+      if (!best) break; al[best]++; pool--;
+    }
+    return al;
+  }
+  // status of every Axis unit under a given train allocation
+  function supplyStatus(s, D, alloc, info, lines) {
+    info = info || supplyInfo(s, D); lines = lines || linePlan(s, D, info); alloc = alloc || defaultAlloc(s, lines);
+    const st = {}, short = {};
+    for (const n in s.units) for (const u of s.units[n]) if (sideOf(u) === 'A') {
+      const T = TYPES[u.type]; let lvl = s.ctrl[n] === 'A' ? info.level[n] : 'out';
+      if (lvl !== 'full' && !T.armor && !T.air && lootState(s, D, n) === 'active') lvl = 'full';
+      st[u.id] = lvl;
+    }
+    for (const k in lines) { let b = alloc[k] || 0; short[k] = 0; for (const x of lines[k].units) { if (b >= x.need) b -= x.need; else { short[k]++; if (st[x.u.id] === 'full') st[x.u.id] = 'strained'; } } }
+    return { st, short };
+  }
+  function setAlloc(s, D, k, delta) {
+    const lines = linePlan(s, D), al = s.alloc || defaultAlloc(s, lines); if (!lines[k] || !lines[k].pool) return al;
+    const used = Object.keys(lines).filter((x) => lines[x].pool).reduce((a, x) => a + al[x], 0);
+    const v = al[k] + delta; if (v < 0 || v > lines[k].ceiling || (delta > 0 && used + delta > s.pool)) return al;
+    al[k] = v; s.alloc = al; return al;
+  }
+  function setPriority(s, D, k) { s.prio = k || null; s.alloc = defaultAlloc(s, linePlan(s, D)); }
+  // the player signs off the plan: statuses are fixed for the turn
+  function signOff(s, D) {
+    const info = supplyInfo(s, D), lines = linePlan(s, D, info), res = supplyStatus(s, D, s.alloc || defaultAlloc(s, lines), info, lines), mud = weather(s.turn) === 'mud';
+    for (const n in s.units) for (const u of s.units[n]) if (sideOf(u) === 'A') {
+      delete u.oos; delete u.strained; if (res.st[u.id] === 'out') u.oos = true; else if (res.st[u.id] === 'strained') u.strained = true;
+      const T = TYPES[u.type]; u.mp = (mud || u.oos) && T.armor ? 1 : T.m;
+    }
+    s.phase = 'move1'; return res;
+  }
+  // track is regauged behind the advance: up to two territories a turn along each line, one turn after capture
+  function autoConvert(s, D) {
+    let done = 0;
+    for (let pass = 0; pass < 2; pass++) {
+      const net = supplyInfo(s, D).net, add = [];
+      for (const n in s.ctrl) { if (s.ctrl[n] !== 'A' || s.rail[n] || !(s.cap[n] < s.turn)) continue; const from = nbrs(D, n).filter((x) => net.has(x)); if (from.length) add.push([n, s.rail[from[0]]]); }
+      for (const [n, line] of add) { s.rail[n] = line; done++; }
+    }
+    return done;
+  }
   function pockets(s, D, side) {
     const sup = supplied(s, D, side), seen = new Set(), out = [];
     for (const n in s.ctrl) {
@@ -461,38 +542,44 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
   }
   function newTurn(s, D) {
     s.turn++; s.phase = 'move1'; s.battles = {};
-    const mud = weather(s.turn) === 'mud', w = weather(s.turn), info2 = supplyInfo(s, D);
-    s.fuel = Math.min(FUEL_CAP, (s.fuel || 0) + FUEL_IN); s.railLeft = w === 'clear' ? 3 : 2;
-    const log = { worn: 0, strained: 0, out: 0 };
+    const converted = autoConvert(s, D);
+    s.fuel = Math.min(FUEL_CAP, (s.fuel || 0) + FUEL_IN);
+    const log = { worn: 0 };
     for (const n in s.units) for (const u of s.units[n]) {
       if (sideOf(u) !== 'A') continue;
-      const T = TYPES[u.type]; let lvl = info2.level[n] || 'out';
-      if (lvl !== 'full' && !T.armor && !T.air && s.cap[n] !== undefined && s.turn - s.cap[n] <= FORAGE_TURNS) lvl = 'full'; // living off newly taken land
-      delete u.oos; delete u.strained; if (lvl === 'out') { u.oos = true; log.out++; } else if (lvl === 'strained') { u.strained = true; log.strained++; }
+      const T = TYPES[u.type];
       if (T.armor) {
-        if (!u.moved && lvl === 'full') u.wear = Math.max(0, (u.wear || 0) - WEAR_REST);
+        if (!u.moved && !u.oos && !u.strained) u.wear = Math.max(0, (u.wear || 0) - WEAR_REST);
         if ((u.wear || 0) >= WEAR_MAX) { u.wear -= WEAR_MAX; if (u.steps > 1) { u.steps--; log.worn++; } }
       }
-      u.mp = (mud || u.oos) && T.armor ? 1 : T.m; delete u.moved; delete u.exploit; delete u.used; delete u.rebased; delete u.frozen;
+      u.wasActive = !!u.active; u.mp = T.m; delete u.active; delete u.moved; delete u.exploit; delete u.used; delete u.rebased; delete u.frozen;
     }
-    s.railBase = [...supplyInfo(s, D).net];
-    const report = { weather: weather(s.turn), changed: weather(s.turn) !== weather(s.turn - 1), arrivals: [], fuel: s.fuel, worn: log.worn, strained: log.strained, out: log.out };
+    const report = { weather: weather(s.turn), changed: weather(s.turn) !== weather(s.turn - 1), arrivals: [], fuel: s.fuel, worn: log.worn, converted };
     for (const [type, n, where] of AX_REINF[s.turn] || []) {
       const at = s.ctrl[where] === 'A' ? where : D.T.find((t) => t.o !== 'S' && t.o !== 'X' && t.f.includes('src') && s.ctrl[t.n] === 'A');
       const name = at && (at.n || at); if (!name) continue;
       for (let i = 0; i < n; i++) s.units[name].push(mkUnit(s, type));
       report.arrivals.push(n + ' ' + TYPES[type].n.toLowerCase() + ' at ' + name);
     }
+    s.alloc = defaultAlloc(s, linePlan(s, D)); s.phase = 'logistics';
     return report;
   }
-  function migrate(s, D) { if (!s.rail) { s.rail = {}; for (const t of D.T) if (t.o !== 'X' && t.o !== 'S') s.rail[t.n] = true; s.cap = {}; s.fuel = FUEL_START; s.railLeft = 3; } if (!s.railBase) s.railBase = [...supplyInfo(s, D).net]; return s; }
+  function migrate(s, D) {
+    if (!s.rail) { s.rail = {}; s.fuel = FUEL_START; }
+    if (!s.cap) s.cap = {}; if (!s.loot) { s.loot = {}; for (const n in s.cap) s.loot[n] = s.cap[n]; for (const t of D.T) if (t.o === 'S' && s.ctrl[t.n] === 'A' && s.loot[t.n] === undefined) s.loot[t.n] = 0; }
+    if (s.pool === undefined) { s.pool = TRAINS; s.prio = null; s.alloc = null; }
+    for (const n in HOME) if (s.ctrl[n] === 'A') s.rail[n] = HOME[n];
+    for (let guard = 0; guard < 30; guard++) { let ch = false; for (const n in s.rail) if (s.rail[n] === true) { const from = nbrs(D, n).find((x) => typeof s.rail[x] === 'string'); if (from) { s.rail[n] = s.rail[from]; ch = true; } } if (!ch) break; }
+    for (const n in s.rail) if (s.rail[n] === true) delete s.rail[n];
+    return s;
+  }
   function dateOf(turn) {
     const d = turnDate(turn);
     return d.getUTCDate() + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getUTCMonth()] + ' ' + d.getUTCFullYear();
   }
   const objectives = (s, D) => { const o = D.T.filter((t) => t.f.includes('obj')); return { held: o.filter((t) => s.ctrl[t.n] === 'A').length, total: o.length }; };
 
-  const api = { TYPES, ORDER, FIN_OK, newGame, nbrs, sideOf, ground, enemyUnits, val, blocked, movable, move, snapshot, restore, airInRange, startBattle, rollRound, endBattle, nextPhase, supplied, pockets, sovietPhase, newTurn, dateOf, objectives, weather, frontDist, supplyInfo, canConvert, convert, migrate, fuelCost, FUEL_IN, WEAR_MAX, setRng: (f) => (rng = f) };
+  const api = { TYPES, ORDER, FIN_OK, newGame, nbrs, sideOf, ground, enemyUnits, val, blocked, movable, move, snapshot, restore, airInRange, startBattle, rollRound, endBattle, nextPhase, supplied, pockets, sovietPhase, newTurn, dateOf, objectives, weather, frontDist, supplyInfo, migrate, forecast, lootState, lootLeft, linePlan, defaultAlloc, supplyStatus, setAlloc, setPriority, signOff, LINES, fuelCost, FUEL_IN, WEAR_MAX, setRng: (f) => (rng = f) };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Game = api;
 })(typeof window !== 'undefined' ? window : globalThis);
 
@@ -535,13 +622,15 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
   function save() { if (battle || S.phase === 'soviet') return; try { localStorage.setItem(KEY, G.snapshot(S)); } catch (e) {} }
   const groups = (us) => { const g = {}; for (const u of us) (g[u.type] = g[u.type] || []).push(u); return G.ORDER.filter((k) => g[k]).map((k) => [k, g[k]]); };
 
-  function counter(x, y, type, us, cls) {
+  const SUPC = { full: '#3c9a52', strained: '#f2a93b', out: '#d0281c' };
+  function counter(x, y, type, us, cls, sup) {
     const t = T[type], g = el('g', { class: 'c ' + (cls || ''), transform: 'translate(' + x + ',' + y + ')' }, gU);
     el('rect', { x: -11, y: -8, width: 22, height: 16, rx: 2, fill: CC[t.nat], class: 'cr' }, g);
     if (t.k === 'a') el('ellipse', { rx: 7.5, ry: 4.5, fill: 'none', stroke: '#fff', 'stroke-width': 1.2, opacity: 0.5 }, g);
     else if (t.k === 'air') el('path', { d: 'M-7,0L7,0M0,-5L0,5', stroke: '#fff', 'stroke-width': 1.2, opacity: 0.5 }, g);
     else el('path', { d: 'M-7,-5L7,5M-7,5L7,-5', stroke: '#fff', 'stroke-width': 1.2, opacity: 0.5 }, g);
     el('text', { y: 4, 'text-anchor': 'middle', class: 'cn' }, g).textContent = us.length;
+    if (sup) el('rect', { x: -11, y: 9, width: 22, height: 3.5, rx: 1, fill: SUPC[sup], stroke: '#fff', 'stroke-width': 0.5 }, g);
     if (us.some((u) => u.steps < t.steps)) el('circle', { cx: 9, cy: -6, r: 3, fill: '#f2c84b', stroke: '#222', 'stroke-width': 0.6 }, g);
   }
   function draw() {
@@ -550,11 +639,12 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
     const sup = G.supplyInfo(S, D), seenE = {};
     for (const a of sup.net) { if (by[a].o !== 'S') continue; for (const b of G.nbrs(D, a)) { if (!sup.net.has(b) || seenE[b + '|' + a]) continue; seenE[a + '|' + b] = 1; const A = by[a].xy, B = by[b].xy; el('path', { d: 'M' + A + 'L' + B, class: 'rl1' }, gL); el('path', { d: 'M' + A + 'L' + B, class: 'rl2' }, gL); } }
     const dest = sel ? destinations() : {}, mvPhase = S.phase === 'move1' || S.phase === 'move2';
+    const prev = S.phase === 'logistics' ? G.supplyStatus(S, D, S.alloc).st : null;
     for (const t of D.T) {
       if (t.o === 'X') continue;
       const p = paths[t.n], axis = S.ctrl[t.n] === 'A', us = S.units[t.n];
       p.setAttribute('fill', axis ? (t.o === 'S' ? '#b9bdc1' : FILL[t.o]) : FILL.S);
-      p.setAttribute('class', 't' + (t.n === sel ? ' sel' : '') + (dest[t.n] ? (dest[t.n] === 'attack' ? ' atk' : ' nb') : '') + (us.some((u) => u.oos) ? ' oos' : '') + (mvPhase && G.canConvert(S, D, t.n) ? ' conv' : ''));
+      p.setAttribute('class', 't' + (t.n === sel ? ' sel' : '') + (dest[t.n] ? (dest[t.n] === 'attack' ? ' atk' : ' nb') : '') + (us.some((u) => u.oos) ? ' oos' : ''));
       const [x, y] = t.xy, g = [];
       const free = mvPhase && axis ? new Set(G.movable(S, D, t.n).map((u) => u.id)) : null;
       for (const [k, list] of groups(us)) {
@@ -562,7 +652,10 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
         const can = list.filter((u) => free.has(u.id)), not = list.filter((u) => !free.has(u.id));
         if (can.length) g.push([k, can, 'free']); if (not.length) g.push([k, not, 'spent']);
       }
-      g.forEach(([k, list, st], j) => counter(x + (j - (g.length - 1) / 2) * 24, y + 2, k, list, (list.some((u) => u.oos) ? 'cut ' : list.some((u) => u.strained) ? 'strain ' : '') + st));
+      const worst = (list) => { if (T[list[0].type].side !== 'A') return null; const v = list.map((u) => (prev ? prev[u.id] : u.oos ? 'out' : u.strained ? 'strained' : 'full')); const w = v.includes('out') ? 'out' : v.includes('strained') ? 'strained' : 'full'; return w === 'full' && !prev ? null : w; };
+      g.forEach(([k, list, st], j) => counter(x + (j - (g.length - 1) / 2) * 24, y + 2, k, list, (list.some((u) => u.oos) ? 'cut ' : '') + st, worst(list)));
+      const ls = G.lootState(S, D, t.n); if (ls) { const dm = el('path', { d: 'M0,-5L4,0L0,5L-4,0Z', transform: 'translate(' + (x - 9) + ',' + (y - 27) + ')', class: 'loot ' + ls }, gU); if (ls === 'active') el('text', { x: x - 3, y: y - 24, class: 'lootn' }, gU).textContent = G.lootLeft(S, t.n); }
+      if (dest[t.n]) el('circle', { cx: x + 9, cy: y - 27, r: 4.5, fill: SUPC[G.forecast(S, D, t.n, sup)], stroke: '#fff', 'stroke-width': 1.2, 'pointer-events': 'none' }, gU);
       const b = S.battles[t.n];
       if (b) { const ga = groups(b); ga.forEach(([k, list], j) => counter(x + (j - (ga.length - 1) / 2) * 24, y + 21, k, list, 'atkc')); }
     }
@@ -572,8 +665,8 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
     $('date').textContent = G.dateOf(S.turn) + ' · ' + WX[G.weather(S.turn)];
     $('objs').textContent = '★ ' + o.held + '/' + o.total;
     const nb = Object.keys(S.battles).length, mv = S.phase === 'move1' || S.phase === 'move2';
-    $('phase').textContent = (S.phase === 'move1' ? 'Move' : S.phase === 'move2' ? 'Exploit' : 'Battles') + ' · Fuel ' + S.fuel;
-    $('go').textContent = nb ? 'Fight ' + nb + (nb > 1 ? ' battles' : ' battle') : S.phase === 'move1' ? 'End moves' : 'End turn';
+    $('phase').textContent = (S.phase === 'logistics' ? 'Logistics' : S.phase === 'move1' ? 'Move' : S.phase === 'move2' ? 'Exploit' : 'Battles') + ' · Fuel ' + S.fuel;
+    $('go').textContent = S.phase === 'logistics' ? 'Sign off plan' : nb ? 'Fight ' + nb + (nb > 1 ? ' battles' : ' battle') : S.phase === 'move1' ? 'End moves' : 'End turn';
     save();
     $('undo').disabled = !mv || !undo.length;
     $('undo').textContent = undo.length > 1 ? 'Undo (' + undo.length + ')' : 'Undo';
@@ -605,15 +698,29 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
     select(n);
   }
   const unitLine = (s, us) => groups(us).map(([k, list]) => { const dmg = list.filter((u) => u.steps < T[k].steps).length; return '<span><b>' + list.length + '</b> ' + T[k].n.toLowerCase() + (dmg ? ' <i>(' + dmg + ' damaged)</i>' : '') + (T[k].armor && T[k].side === 'A' ? ' <small>wear ' + Math.max(...list.map((u) => u.wear || 0)) + '/' + G.WEAR_MAX + '</small>' : '') + '</span>'; }).join('');
+  function report() {
+    const info = G.supplyInfo(S, D), lines = G.linePlan(S, D, info), al = S.alloc || G.defaultAlloc(S, lines), res = G.supplyStatus(S, D, al, info, lines);
+    const used = Object.keys(lines).filter((k) => lines[k].pool).reduce((a, k) => a + al[k], 0);
+    let h = '<h2>Logistics report</h2><p>' + G.dateOf(S.turn) + ' · ' + S.pool + ' trains to share · ' + (S.pool - used) + ' unassigned · fuel ' + S.fuel + '</p><div class="rows">';
+    for (const k of ['N', 'C', 'S']) { const L = lines[k], sh = res.short[k];
+      h += '<div class="row ln"><span class="nm">' + L.name + ' <small>needs ' + L.demand + ' · carries ' + L.ceiling + (L.head && L.depth ? ' to ' + L.head : '') + '</small><br><small class="' + (sh ? 'bad' : 'ok') + '">' + (sh ? sh + ' piece' + (sh > 1 ? 's' : '') + ' go short' : 'all supplied') + '</small></span><button type="button" class="st" data-line="' + k + '" data-d="-1" aria-label="Fewer trains to ' + L.name + '">−</button><b class="q">' + al[k] + '</b><button type="button" class="st" data-line="' + k + '" data-d="1" aria-label="More trains to ' + L.name + '">+</button></div>'; }
+    h += '</div><p class="hint">' + ['R', 'F'].map((k) => lines[k].name + ' runs its own trains: ' + (res.short[k] ? res.short[k] + ' short' : 'all supplied')).join('. ') + '.</p>';
+    h += '<div class="prio"><span>Priority</span>' + [['', 'Even'], ['N', 'North'], ['C', 'Centre'], ['S', 'South']].map(([k, n]) => '<button type="button" data-prio="' + k + '" class="' + ((S.prio || '') === k ? 'on' : '') + '">' + n + '</button>').join('') + '</div>';
+    h += '<p class="hint">Bars under your counters show the result: <b class="k f">green</b> supplied, <b class="k s">amber</b> strained, <b class="k o">red</b> out of supply. A line carries less the deeper its railhead. Tap a territory for detail.</p><button type="button" class="next" id="signoff">Sign off plan and move</button>';
+    return h;
+  }
   function sheet() {
     const box = $('sheet');
     const sup = G.supplyInfo(S, D);
-    if (!sel) { box.innerHTML = '<h2>Turn ' + S.turn + '</h2><p>Tap one of your territories, choose units, then tap a highlighted neighbour. Yellow is a move, red is an attack. Bright counters can still move; faded ones are done. Your game saves on this device as you play.</p><p class="hint"><b>Fuel ' + S.fuel + '</b> (+' + G.FUEL_IN + ' a turn): panzers and aircraft spend it. <b>Rail: ' + S.railLeft + ' conversion' + (S.railLeft === 1 ? '' : 's') + ' left</b>: tap a captured territory with a dotted outline. Units more than ' + sup.range + ' territories from the rail net weaken.</p>' + nextBtn() + '<button type="button" class="link" id="newgame">' + (wipe ? 'Tap again to erase this game and restart' : 'Start a new game') + '</button>'; return; }
+    if (!sel && S.phase === 'logistics') { box.innerHTML = report(); return; }
+    if (!sel) { box.innerHTML = '<h2>Turn ' + S.turn + '</h2><p>Tap one of your territories, choose units, then tap a highlighted neighbour. Yellow is a move, red is an attack. Bright counters can still move; faded ones are done.</p><p class="hint">A bar under a counter means supply trouble: <b class="k s">amber</b> strained (attack −1, no exploitation), <b class="k o">red</b> out of supply. When you pick units, a dot on each target shows the supply you would have there. Diamonds mark plunder: <b class="k f">green</b> untouched, numbered while your infantry live off it, <b class="k g">grey</b> picked clean. Fuel ' + S.fuel + ' (+' + G.FUEL_IN + ' a turn).</p>' + nextBtn() + '<button type="button" class="link" id="newgame">' + (wipe ? 'Tap again to erase this game and restart' : 'Start a new game') + '</button>'; return; }
     wipe = false;
     const t = by[sel], us = S.units[sel], mv = S.phase === 'move1' || S.phase === 'move2', own = S.ctrl[sel] === 'A', sup0 = G.supplyInfo(S, D);
     const tags = [own ? (t.o === 'S' ? 'Captured' : OWN[t.o]) : 'Soviet Union'];
     if (t.f.includes('obj')) tags.push('objective'); if (t.f.includes('src')) tags.push('supply source'); if (t.f.includes('marsh')) tags.push('marsh, no armor'); if (t.f.includes('river')) tags.push('river line: defenders +1 in round 1');
     if (own) { const d = sup0.dist[sel]; tags.push(S.rail[sel] && sup0.net.has(sel) ? 'rail' : d === undefined ? 'no rail link' : d + ' from rail'); }
+    if (own && sup0.lineOf[sel]) tags.push(G.LINES[sup0.lineOf[sel]].name + ' line');
+    { const ls = G.lootState(S, D, sel); if (ls) tags.push(ls === 'fresh' ? 'plunder untouched' : ls === 'active' ? 'infantry live off the land for ' + G.lootLeft(S, sel) + ' more turn' + (G.lootLeft(S, sel) > 1 ? 's' : '') : 'picked clean'); }
     if (us.some((u) => u.strained)) tags.push('strained: attack −1, no exploitation');
     if (us.some((u) => u.oos)) tags.push('cut off: fights at −1');
     let h = '<h2>' + sel + '</h2><p>' + tags.join(' · ') + '</p>';
@@ -626,14 +733,15 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
       h += '<div class="units">' + (us.length ? unitLine(S, us) : '<span>No units here</span>') + '</div>';
       if (own && mv && us.length) { const u = us[0], why = G.nbrs(D, sel).map((to) => G.blocked(S, D, u, sel, to)).find((x) => x && x !== 'Not adjacent'); if (why) h += '<p class="hint">' + why + '.</p>'; }
     }
-    if (G.canConvert(S, D, sel)) h += '<button type="button" class="next alt" id="conv">Convert the rail here <small>' + S.railLeft + ' left this turn</small></button>';
+    if (S.phase === 'logistics') h += '<button type="button" class="next alt" id="toreport">Back to the logistics report</button>';
     h += nextBtn();
     if (S.battles[sel]) h += '<p class="hint"><b>Attacking with:</b> ' + unitLine(S, S.battles[sel]).replace(/<\/?span>/g, ' ') + '</p>';
     box.innerHTML = h;
   }
   $('sheet').addEventListener('click', (e) => {
     if (e.target.closest('#next')) return nextReady();
-    if (e.target.closest('#conv')) { undo.push({ txt: G.snapshot(S), sel }); G.convert(S, D, sel); sheet(); return draw(); }
+    if (e.target.closest('#toreport')) return select(null);
+    { const a = e.target.closest('[data-line]'); if (a) { G.setAlloc(S, D, a.dataset.line, +a.dataset.d); sheet(); return draw(); } const pr = e.target.closest('[data-prio]'); if (pr) { G.setPriority(S, D, pr.dataset.prio); sheet(); return draw(); } if (e.target.closest('#signoff')) { G.signOff(S, D); undo = []; return select(null); } }
     if (e.target.id === 'newgame') { if (!wipe) { wipe = true; return sheet(); } wipe = false; S = G.newGame(D); undo = []; return select(null); }
     const b = e.target.closest('.st'); if (!b) return;
     const k = b.dataset.k, max = G.movable(S, D, sel).filter((u) => u.type === k).length;
@@ -641,6 +749,7 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
   });
   $('undo').addEventListener('click', () => { const u = undo.pop(); if (!u) return; S = G.restore(u.txt); select(u.sel); });
   $('go').addEventListener('click', () => {
+    if (S.phase === 'logistics') { G.signOff(S, D); undo = []; return select(null); }
     if (S.phase === 'move1' || S.phase === 'move2') { G.nextPhase(S); undo = []; }
     select(null); advance();
   });
@@ -677,7 +786,7 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
   }
   $('card').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
-    if (b.id === 'snext') { $('modal').hidden = true; const rpt = G.newTurn(S, D); undo = []; select(null); const msg = (rpt.changed ? WXNOTE[rpt.weather] + ' ' : '') + (rpt.arrivals.length ? 'Reinforcements: ' + rpt.arrivals.join(', ') + '. ' : '') + (rpt.worn ? rpt.worn + ' panzer piece' + (rpt.worn > 1 ? 's' : '') + ' worn down a step. ' : '') + (rpt.strained + rpt.out ? (rpt.strained + rpt.out) + ' piece' + (rpt.strained + rpt.out > 1 ? 's' : '') + ' short of supply.' : ''); if (msg) toast(msg); return; }
+    if (b.id === 'snext') { $('modal').hidden = true; const rpt = G.newTurn(S, D); undo = []; select(null); const msg = (rpt.changed ? WXNOTE[rpt.weather] + ' ' : '') + (rpt.arrivals.length ? 'Reinforcements: ' + rpt.arrivals.join(', ') + '. ' : '') + (rpt.converted ? 'Rail regauged in ' + rpt.converted + ' territor' + (rpt.converted > 1 ? 'ies' : 'y') + '. ' : '') + (rpt.worn ? rpt.worn + ' panzer piece' + (rpt.worn > 1 ? 's' : '') + ' worn down a step.' : ''); if (msg) toast(msg); return; }
     if (!battle) return;
     if (b.dataset.a) { const d = +b.dataset.a; if (d > 0 && battle.air.length < battle.avail.length && battle.air.length < S.fuel) battle.air.push(battle.avail[battle.air.length]); if (d < 0) battle.air.pop(); return paintBattle(); }
     if (b.id === 'broll') { round(); if (battle.over) G.endBattle(S, battle); draw(); return paintBattle(); }

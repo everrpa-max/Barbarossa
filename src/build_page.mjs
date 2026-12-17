@@ -39,14 +39,13 @@ svg{width:100%;height:100%;display:block;touch-action:none;user-select:none;-web
 .lab.obj{font-size:12px;font-weight:700}
 .cn{font-size:11px;font-weight:700;fill:#fff} g.c{pointer-events:none}
 .rl1{stroke:#1f2326;stroke-width:3.2;fill:none;pointer-events:none}.rl2{stroke:#fff;stroke-width:1.6;stroke-dasharray:5 5;fill:none;pointer-events:none}
-.t.conv{stroke:#1f2326;stroke-width:2.5;stroke-dasharray:2 4}
-.strain .cr{stroke:var(--hi);stroke-dasharray:3 2}
+.loot{stroke:#fff;stroke-width:.8;pointer-events:none}.loot.fresh,.loot.active{fill:#3c9a52}.loot.spent{fill:none;stroke:#8a8a8a;stroke-width:1.2}.lootn{font-size:8px;font-weight:700;fill:#1f5a2c;pointer-events:none}
 .cr{stroke:#fff;stroke-width:1}.free .cr{stroke-width:2}.spent{opacity:.42}.atkc .cr{stroke:var(--hi);stroke-width:2.5}.cut .cr{stroke-dasharray:3 2}
 #toast{position:absolute;left:12px;right:12px;bottom:12px;background:var(--ink);color:#fff;font-size:14px;padding:10px 12px;border-radius:8px;text-align:center}
 </style>
 <div id="wrap"><svg id="map" role="img" aria-label="Game map"></svg><div id="toast" hidden></div></div>
 <style>
-#sheet{background:#fff;border-top:2px solid var(--ink);padding:10px 16px 14px;min-height:118px;max-height:40%;overflow:auto}
+#sheet{background:#fff;border-top:2px solid var(--ink);padding:10px 16px 14px;min-height:118px;max-height:52%;overflow:auto}
 #sheet h2,#card h2{font-size:17px;margin:0 0 2px} #sheet p,#card p{margin:0 0 8px;font-size:13px;color:#555}
 .units{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:14px;margin-bottom:8px} .units i{font-style:normal;color:#8a6d1f}
 .rows{display:flex;flex-direction:column;gap:6px;margin-bottom:8px}
@@ -54,6 +53,9 @@ svg{width:100%;height:100%;display:block;touch-action:none;user-select:none;-web
 .row small{color:#777;font-size:12px;margin-left:4px} .q{text-align:center;font-variant-numeric:tabular-nums}
 .st{height:36px;border:1px solid #bbb;background:var(--paper);border-radius:8px;font-size:20px;line-height:1}
 .hint{font-size:12.5px!important}
+.k{font-weight:700}.k.f{color:#2f7d43}.k.s{color:#b9770f}.k.o{color:#d0281c}.k.g{color:#777}
+.row.ln small.bad{color:#d0281c;font-weight:700}.row.ln small.ok{color:#2f7d43}
+.prio{display:flex;align-items:center;gap:6px;margin:4px 0 8px;font-size:13px}.prio button{flex:1;min-height:34px;border:1px solid #bbb;background:var(--paper);border-radius:8px;font-size:13px}.prio button.on{background:var(--ink);color:#fff;border-color:var(--ink);font-weight:700}
 .next{display:block;width:100%;min-height:40px;margin:2px 0 8px;border:1px solid var(--ink);background:var(--ink);color:#fff;border-radius:10px;font-size:14px;font-weight:700}.next small{font-weight:400;opacity:.8;margin-left:6px}.next.alt{background:#fff;color:var(--ink)}.next:disabled{background:var(--paper);color:#777;border-color:#ccc;font-weight:400}
 </style>
 <section id="sheet" aria-live="polite"></section>

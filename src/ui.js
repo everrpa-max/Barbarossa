@@ -35,13 +35,15 @@
   function save() { if (battle || S.phase === 'soviet') return; try { localStorage.setItem(KEY, G.snapshot(S)); } catch (e) {} }
   const groups = (us) => { const g = {}; for (const u of us) (g[u.type] = g[u.type] || []).push(u); return G.ORDER.filter((k) => g[k]).map((k) => [k, g[k]]); };
 
-  function counter(x, y, type, us, cls) {
+  const SUPC = { full: '#3c9a52', strained: '#f2a93b', out: '#d0281c' };
+  function counter(x, y, type, us, cls, sup) {
     const t = T[type], g = el('g', { class: 'c ' + (cls || ''), transform: 'translate(' + x + ',' + y + ')' }, gU);
     el('rect', { x: -11, y: -8, width: 22, height: 16, rx: 2, fill: CC[t.nat], class: 'cr' }, g);
     if (t.k === 'a') el('ellipse', { rx: 7.5, ry: 4.5, fill: 'none', stroke: '#fff', 'stroke-width': 1.2, opacity: 0.5 }, g);
     else if (t.k === 'air') el('path', { d: 'M-7,0L7,0M0,-5L0,5', stroke: '#fff', 'stroke-width': 1.2, opacity: 0.5 }, g);
     else el('path', { d: 'M-7,-5L7,5M-7,5L7,-5', stroke: '#fff', 'stroke-width': 1.2, opacity: 0.5 }, g);
     el('text', { y: 4, 'text-anchor': 'middle', class: 'cn' }, g).textContent = us.length;
+    if (sup) el('rect', { x: -11, y: 9, width: 22, height: 3.5, rx: 1, fill: SUPC[sup], stroke: '#fff', 'stroke-width': 0.5 }, g);
     if (us.some((u) => u.steps < t.steps)) el('circle', { cx: 9, cy: -6, r: 3, fill: '#f2c84b', stroke: '#222', 'stroke-width': 0.6 }, g);
   }
   function draw() {
@@ -50,11 +52,12 @@
     const sup = G.supplyInfo(S, D), seenE = {};
     for (const a of sup.net) { if (by[a].o !== 'S') continue; for (const b of G.nbrs(D, a)) { if (!sup.net.has(b) || seenE[b + '|' + a]) continue; seenE[a + '|' + b] = 1; const A = by[a].xy, B = by[b].xy; el('path', { d: 'M' + A + 'L' + B, class: 'rl1' }, gL); el('path', { d: 'M' + A + 'L' + B, class: 'rl2' }, gL); } }
     const dest = sel ? destinations() : {}, mvPhase = S.phase === 'move1' || S.phase === 'move2';
+    const prev = S.phase === 'logistics' ? G.supplyStatus(S, D, S.alloc).st : null;
     for (const t of D.T) {
       if (t.o === 'X') continue;
       const p = paths[t.n], axis = S.ctrl[t.n] === 'A', us = S.units[t.n];
       p.setAttribute('fill', axis ? (t.o === 'S' ? '#b9bdc1' : FILL[t.o]) : FILL.S);
-      p.setAttribute('class', 't' + (t.n === sel ? ' sel' : '') + (dest[t.n] ? (dest[t.n] === 'attack' ? ' atk' : ' nb') : '') + (us.some((u) => u.oos) ? ' oos' : '') + (mvPhase && G.canConvert(S, D, t.n) ? ' conv' : ''));
+      p.setAttribute('class', 't' + (t.n === sel ? ' sel' : '') + (dest[t.n] ? (dest[t.n] === 'attack' ? ' atk' : ' nb') : '') + (us.some((u) => u.oos) ? ' oos' : ''));
       const [x, y] = t.xy, g = [];
       const free = mvPhase && axis ? new Set(G.movable(S, D, t.n).map((u) => u.id)) : null;
       for (const [k, list] of groups(us)) {
@@ -62,7 +65,10 @@
         const can = list.filter((u) => free.has(u.id)), not = list.filter((u) => !free.has(u.id));
         if (can.length) g.push([k, can, 'free']); if (not.length) g.push([k, not, 'spent']);
       }
-      g.forEach(([k, list, st], j) => counter(x + (j - (g.length - 1) / 2) * 24, y + 2, k, list, (list.some((u) => u.oos) ? 'cut ' : list.some((u) => u.strained) ? 'strain ' : '') + st));
+      const worst = (list) => { if (T[list[0].type].side !== 'A') return null; const v = list.map((u) => (prev ? prev[u.id] : u.oos ? 'out' : u.strained ? 'strained' : 'full')); const w = v.includes('out') ? 'out' : v.includes('strained') ? 'strained' : 'full'; return w === 'full' && !prev ? null : w; };
+      g.forEach(([k, list, st], j) => counter(x + (j - (g.length - 1) / 2) * 24, y + 2, k, list, (list.some((u) => u.oos) ? 'cut ' : '') + st, worst(list)));
+      const ls = G.lootState(S, D, t.n); if (ls) { const dm = el('path', { d: 'M0,-5L4,0L0,5L-4,0Z', transform: 'translate(' + (x - 9) + ',' + (y - 27) + ')', class: 'loot ' + ls }, gU); if (ls === 'active') el('text', { x: x - 3, y: y - 24, class: 'lootn' }, gU).textContent = G.lootLeft(S, t.n); }
+      if (dest[t.n]) el('circle', { cx: x + 9, cy: y - 27, r: 4.5, fill: SUPC[G.forecast(S, D, t.n, sup)], stroke: '#fff', 'stroke-width': 1.2, 'pointer-events': 'none' }, gU);
       const b = S.battles[t.n];
       if (b) { const ga = groups(b); ga.forEach(([k, list], j) => counter(x + (j - (ga.length - 1) / 2) * 24, y + 21, k, list, 'atkc')); }
     }
@@ -72,8 +78,8 @@
     $('date').textContent = G.dateOf(S.turn) + ' · ' + WX[G.weather(S.turn)];
     $('objs').textContent = '★ ' + o.held + '/' + o.total;
     const nb = Object.keys(S.battles).length, mv = S.phase === 'move1' || S.phase === 'move2';
-    $('phase').textContent = (S.phase === 'move1' ? 'Move' : S.phase === 'move2' ? 'Exploit' : 'Battles') + ' · Fuel ' + S.fuel;
-    $('go').textContent = nb ? 'Fight ' + nb + (nb > 1 ? ' battles' : ' battle') : S.phase === 'move1' ? 'End moves' : 'End turn';
+    $('phase').textContent = (S.phase === 'logistics' ? 'Logistics' : S.phase === 'move1' ? 'Move' : S.phase === 'move2' ? 'Exploit' : 'Battles') + ' · Fuel ' + S.fuel;
+    $('go').textContent = S.phase === 'logistics' ? 'Sign off plan' : nb ? 'Fight ' + nb + (nb > 1 ? ' battles' : ' battle') : S.phase === 'move1' ? 'End moves' : 'End turn';
     save();
     $('undo').disabled = !mv || !undo.length;
     $('undo').textContent = undo.length > 1 ? 'Undo (' + undo.length + ')' : 'Undo';
@@ -105,15 +111,29 @@
     select(n);
   }
   const unitLine = (s, us) => groups(us).map(([k, list]) => { const dmg = list.filter((u) => u.steps < T[k].steps).length; return '<span><b>' + list.length + '</b> ' + T[k].n.toLowerCase() + (dmg ? ' <i>(' + dmg + ' damaged)</i>' : '') + (T[k].armor && T[k].side === 'A' ? ' <small>wear ' + Math.max(...list.map((u) => u.wear || 0)) + '/' + G.WEAR_MAX + '</small>' : '') + '</span>'; }).join('');
+  function report() {
+    const info = G.supplyInfo(S, D), lines = G.linePlan(S, D, info), al = S.alloc || G.defaultAlloc(S, lines), res = G.supplyStatus(S, D, al, info, lines);
+    const used = Object.keys(lines).filter((k) => lines[k].pool).reduce((a, k) => a + al[k], 0);
+    let h = '<h2>Logistics report</h2><p>' + G.dateOf(S.turn) + ' · ' + S.pool + ' trains to share · ' + (S.pool - used) + ' unassigned · fuel ' + S.fuel + '</p><div class="rows">';
+    for (const k of ['N', 'C', 'S']) { const L = lines[k], sh = res.short[k];
+      h += '<div class="row ln"><span class="nm">' + L.name + ' <small>needs ' + L.demand + ' · carries ' + L.ceiling + (L.head && L.depth ? ' to ' + L.head : '') + '</small><br><small class="' + (sh ? 'bad' : 'ok') + '">' + (sh ? sh + ' piece' + (sh > 1 ? 's' : '') + ' go short' : 'all supplied') + '</small></span><button type="button" class="st" data-line="' + k + '" data-d="-1" aria-label="Fewer trains to ' + L.name + '">−</button><b class="q">' + al[k] + '</b><button type="button" class="st" data-line="' + k + '" data-d="1" aria-label="More trains to ' + L.name + '">+</button></div>'; }
+    h += '</div><p class="hint">' + ['R', 'F'].map((k) => lines[k].name + ' runs its own trains: ' + (res.short[k] ? res.short[k] + ' short' : 'all supplied')).join('. ') + '.</p>';
+    h += '<div class="prio"><span>Priority</span>' + [['', 'Even'], ['N', 'North'], ['C', 'Centre'], ['S', 'South']].map(([k, n]) => '<button type="button" data-prio="' + k + '" class="' + ((S.prio || '') === k ? 'on' : '') + '">' + n + '</button>').join('') + '</div>';
+    h += '<p class="hint">Bars under your counters show the result: <b class="k f">green</b> supplied, <b class="k s">amber</b> strained, <b class="k o">red</b> out of supply. A line carries less the deeper its railhead. Tap a territory for detail.</p><button type="button" class="next" id="signoff">Sign off plan and move</button>';
+    return h;
+  }
   function sheet() {
     const box = $('sheet');
     const sup = G.supplyInfo(S, D);
-    if (!sel) { box.innerHTML = '<h2>Turn ' + S.turn + '</h2><p>Tap one of your territories, choose units, then tap a highlighted neighbour. Yellow is a move, red is an attack. Bright counters can still move; faded ones are done. Your game saves on this device as you play.</p><p class="hint"><b>Fuel ' + S.fuel + '</b> (+' + G.FUEL_IN + ' a turn): panzers and aircraft spend it. <b>Rail: ' + S.railLeft + ' conversion' + (S.railLeft === 1 ? '' : 's') + ' left</b>: tap a captured territory with a dotted outline. Units more than ' + sup.range + ' territories from the rail net weaken.</p>' + nextBtn() + '<button type="button" class="link" id="newgame">' + (wipe ? 'Tap again to erase this game and restart' : 'Start a new game') + '</button>'; return; }
+    if (!sel && S.phase === 'logistics') { box.innerHTML = report(); return; }
+    if (!sel) { box.innerHTML = '<h2>Turn ' + S.turn + '</h2><p>Tap one of your territories, choose units, then tap a highlighted neighbour. Yellow is a move, red is an attack. Bright counters can still move; faded ones are done.</p><p class="hint">A bar under a counter means supply trouble: <b class="k s">amber</b> strained (attack −1, no exploitation), <b class="k o">red</b> out of supply. When you pick units, a dot on each target shows the supply you would have there. Diamonds mark plunder: <b class="k f">green</b> untouched, numbered while your infantry live off it, <b class="k g">grey</b> picked clean. Fuel ' + S.fuel + ' (+' + G.FUEL_IN + ' a turn).</p>' + nextBtn() + '<button type="button" class="link" id="newgame">' + (wipe ? 'Tap again to erase this game and restart' : 'Start a new game') + '</button>'; return; }
     wipe = false;
     const t = by[sel], us = S.units[sel], mv = S.phase === 'move1' || S.phase === 'move2', own = S.ctrl[sel] === 'A', sup0 = G.supplyInfo(S, D);
     const tags = [own ? (t.o === 'S' ? 'Captured' : OWN[t.o]) : 'Soviet Union'];
     if (t.f.includes('obj')) tags.push('objective'); if (t.f.includes('src')) tags.push('supply source'); if (t.f.includes('marsh')) tags.push('marsh, no armor'); if (t.f.includes('river')) tags.push('river line: defenders +1 in round 1');
     if (own) { const d = sup0.dist[sel]; tags.push(S.rail[sel] && sup0.net.has(sel) ? 'rail' : d === undefined ? 'no rail link' : d + ' from rail'); }
+    if (own && sup0.lineOf[sel]) tags.push(G.LINES[sup0.lineOf[sel]].name + ' line');
+    { const ls = G.lootState(S, D, sel); if (ls) tags.push(ls === 'fresh' ? 'plunder untouched' : ls === 'active' ? 'infantry live off the land for ' + G.lootLeft(S, sel) + ' more turn' + (G.lootLeft(S, sel) > 1 ? 's' : '') : 'picked clean'); }
     if (us.some((u) => u.strained)) tags.push('strained: attack −1, no exploitation');
     if (us.some((u) => u.oos)) tags.push('cut off: fights at −1');
     let h = '<h2>' + sel + '</h2><p>' + tags.join(' · ') + '</p>';
@@ -126,14 +146,15 @@
       h += '<div class="units">' + (us.length ? unitLine(S, us) : '<span>No units here</span>') + '</div>';
       if (own && mv && us.length) { const u = us[0], why = G.nbrs(D, sel).map((to) => G.blocked(S, D, u, sel, to)).find((x) => x && x !== 'Not adjacent'); if (why) h += '<p class="hint">' + why + '.</p>'; }
     }
-    if (G.canConvert(S, D, sel)) h += '<button type="button" class="next alt" id="conv">Convert the rail here <small>' + S.railLeft + ' left this turn</small></button>';
+    if (S.phase === 'logistics') h += '<button type="button" class="next alt" id="toreport">Back to the logistics report</button>';
     h += nextBtn();
     if (S.battles[sel]) h += '<p class="hint"><b>Attacking with:</b> ' + unitLine(S, S.battles[sel]).replace(/<\/?span>/g, ' ') + '</p>';
     box.innerHTML = h;
   }
   $('sheet').addEventListener('click', (e) => {
     if (e.target.closest('#next')) return nextReady();
-    if (e.target.closest('#conv')) { undo.push({ txt: G.snapshot(S), sel }); G.convert(S, D, sel); sheet(); return draw(); }
+    if (e.target.closest('#toreport')) return select(null);
+    { const a = e.target.closest('[data-line]'); if (a) { G.setAlloc(S, D, a.dataset.line, +a.dataset.d); sheet(); return draw(); } const pr = e.target.closest('[data-prio]'); if (pr) { G.setPriority(S, D, pr.dataset.prio); sheet(); return draw(); } if (e.target.closest('#signoff')) { G.signOff(S, D); undo = []; return select(null); } }
     if (e.target.id === 'newgame') { if (!wipe) { wipe = true; return sheet(); } wipe = false; S = G.newGame(D); undo = []; return select(null); }
     const b = e.target.closest('.st'); if (!b) return;
     const k = b.dataset.k, max = G.movable(S, D, sel).filter((u) => u.type === k).length;
@@ -141,6 +162,7 @@
   });
   $('undo').addEventListener('click', () => { const u = undo.pop(); if (!u) return; S = G.restore(u.txt); select(u.sel); });
   $('go').addEventListener('click', () => {
+    if (S.phase === 'logistics') { G.signOff(S, D); undo = []; return select(null); }
     if (S.phase === 'move1' || S.phase === 'move2') { G.nextPhase(S); undo = []; }
     select(null); advance();
   });
@@ -177,7 +199,7 @@
   }
   $('card').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
-    if (b.id === 'snext') { $('modal').hidden = true; const rpt = G.newTurn(S, D); undo = []; select(null); const msg = (rpt.changed ? WXNOTE[rpt.weather] + ' ' : '') + (rpt.arrivals.length ? 'Reinforcements: ' + rpt.arrivals.join(', ') + '. ' : '') + (rpt.worn ? rpt.worn + ' panzer piece' + (rpt.worn > 1 ? 's' : '') + ' worn down a step. ' : '') + (rpt.strained + rpt.out ? (rpt.strained + rpt.out) + ' piece' + (rpt.strained + rpt.out > 1 ? 's' : '') + ' short of supply.' : ''); if (msg) toast(msg); return; }
+    if (b.id === 'snext') { $('modal').hidden = true; const rpt = G.newTurn(S, D); undo = []; select(null); const msg = (rpt.changed ? WXNOTE[rpt.weather] + ' ' : '') + (rpt.arrivals.length ? 'Reinforcements: ' + rpt.arrivals.join(', ') + '. ' : '') + (rpt.converted ? 'Rail regauged in ' + rpt.converted + ' territor' + (rpt.converted > 1 ? 'ies' : 'y') + '. ' : '') + (rpt.worn ? rpt.worn + ' panzer piece' + (rpt.worn > 1 ? 's' : '') + ' worn down a step.' : ''); if (msg) toast(msg); return; }
     if (!battle) return;
     if (b.dataset.a) { const d = +b.dataset.a; if (d > 0 && battle.air.length < battle.avail.length && battle.air.length < S.fuel) battle.air.push(battle.avail[battle.air.length]); if (d < 0) battle.air.pop(); return paintBattle(); }
     if (b.id === 'broll') { round(); if (battle.over) G.endBattle(S, battle); draw(); return paintBattle(); }

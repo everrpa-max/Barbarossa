@@ -550,9 +550,12 @@
     };
     s.surr = SURRENDER;
   }
-  const minister = (s) => (s.turn >= 18 ? 'Albert Speer' : 'Fritz Todt');
+  const speer = (s) => s.turn >= 18; // Todt was killed on 8 February 1942
+  const minister = (s) => (speer(s) ? 'Albert Speer' : 'Fritz Todt');
+  const SPEER_COST = { inf: 3, pz: 8, air: 6 }, SLIP = 0.25, GROWTH_CAP = 6;
+  const costOf = (s, k) => (speer(s) && SPEER_COST[k] ? SPEER_COST[k] : PROD[k].cost); // rationalisation begun under Todt pays off
   const labourBonus = (s) => Math.min(3, Math.floor(s.todt.pow.labour / 5));
-  const industry = (s) => IND + labourBonus(s);
+  const industry = (s) => IND + labourBonus(s) + (s.todt.growth || 0);
   const agendaCost = (s) => (s.todt.agenda && s.todt.agenda.trucks === 'take' ? 2 : 0);
   const budgetLeft = (s) => industry(s) - PLINES.reduce((a, k) => a + s.todt.alloc[k], 0) - s.todt.spent - agendaCost(s);
   const fxSum = (s, k) => s.todt.fx.filter((f) => f.k === k && f.until >= s.turn).reduce((a, f) => a + f.n, 0);
@@ -563,7 +566,7 @@
   // when would this line's current build arrive at the present rate of spending
   function eta(s, k) {
     const b = s.todt.builds[k], P = PROD[k], rate = s.todt.alloc[k]; if (!b) return null;
-    const left = Math.max(0, P.cost - b.paid), months = left === 0 ? 0 : rate > 0 ? Math.ceil(left / rate) : Infinity;
+    const left = Math.max(0, costOf(s, k) - b.paid), months = left === 0 ? 0 : rate > 0 ? Math.ceil(left / rate) : Infinity;
     return months === Infinity ? null : Math.max(b.start + P.delay, s.turn + 2 * Math.max(0, months - 1));
   }
   function openMeeting(s, emergency) {
@@ -582,7 +585,7 @@
   function pipeOptions(s) {
     const t = s.todt, out = [];
     t.orders.forEach((o, i) => { if (!PROD[o.k] || !PROD[o.k].type) return;
-      const rush = Math.ceil(PROD[o.k].cost * o.n / 2);
+      const rush = Math.ceil(costOf(s, o.k) * o.n / 2);
       if (o.arrive - s.turn > 2) out.push({ ref: 'o' + i, act: 'rush', label: 'Rush by a month', cost: rush, ok: budgetLeft(s) >= rush });
       if (o.k === 'pz') out.push({ ref: 'o' + i, act: 'break', label: 'Break up for replacements', cost: 0, ok: true, note: 'gives ' + 4 * o.n + ' panzer repair steps in 2 turns' }); });
     for (const k of ['inf', 'pz', 'air']) { const b = t.builds[k]; if (b && b.paid > 0) out.push({ ref: 'b' + k, act: 'cancel', label: 'Cancel and reclaim ' + Math.floor(b.paid / 2) + ' points', cost: 0, ok: true }); }
@@ -591,7 +594,7 @@
   function pipeAction(s, ref, act) {
     const t = s.todt;
     if (ref[0] === 'o') { const o = t.orders[+ref.slice(1)]; if (!o) return false;
-      if (act === 'rush') { const c = Math.ceil(PROD[o.k].cost * o.n / 2); if (budgetLeft(s) < c || o.arrive - s.turn <= 2) return false; t.spent += c; o.arrive -= 2; o.rushed = true; return true; }
+      if (act === 'rush') { const c = Math.ceil(costOf(s, o.k) * o.n / 2); if (budgetLeft(s) < c || o.arrive - s.turn <= 2) return false; t.spent += c; o.arrive -= 2; o.rushed = true; return true; }
       if (act === 'break' && o.k === 'pz') { t.orders.splice(t.orders.indexOf(o), 1); t.orders.push({ k: 'rep', pz: 4 * o.n, inf: 0, arrive: s.turn + 2 }); return true; } }
     if (ref[0] === 'b' && act === 'cancel') { const k = ref.slice(1), b = t.builds[k]; if (!b) return false; t.spent -= Math.floor(b.paid / 2); t.builds[k] = null; return true; }
     return false;
@@ -616,16 +619,21 @@
       let pts = t.alloc[k]; if (t.penalty[k]) pts = Math.floor(pts * 0.75);
       if (!pts) continue;
       if (k === 'rep') t.orders.push({ k: 'rep', pts, arrive: s.turn + PROD.rep.delay });
-      else if (k === 'rail') t.orders.push({ k: 'rail', n: pts, line: t.focus, arrive: s.turn + PROD.rail.delay });
+      else if (k === 'rail') t.orders.push({ k: 'rail', n: pts, line: t.focus, arrive: s.turn + PROD.rail.delay, est: speer(s) });
       else if (k !== 'fuel') {
         const P = PROD[k];
         while (pts > 0) {
           if (!t.builds[k]) { if (t.man < P.man) { notes.push('No manpower to start a new ' + P.name.toLowerCase() + ' piece: ' + pts + ' points wasted.'); break; } t.man -= P.man; t.builds[k] = { paid: 0, start: s.turn }; }
-          const b = t.builds[k], put = Math.min(pts, P.cost - b.paid); b.paid += put; pts -= put;
-          if (b.paid >= P.cost) { t.orders.push({ k, n: 1, arrive: Math.max(b.start + P.delay, s.turn + 2) }); t.builds[k] = null; }
+          const b = t.builds[k], cost = costOf(s, k), put = Math.max(0, Math.min(pts, cost - b.paid)); b.paid += put; pts -= put;
+          if (b.paid >= cost) { t.orders.push({ k, n: 1, arrive: Math.max(b.start + P.delay, s.turn + 2), est: speer(s) }); t.builds[k] = null; }
         }
       }
     }
+    if (speer(s)) { t.speerNoted = true; t.meetN = (t.meetN || 0) + 1;
+      if (t.meetN % 2 === 0 && (t.growth || 0) < GROWTH_CAP) {
+        if (t.pow.policy === 'feed' && (t.pow.fresh || 0) > 0) { t.growth = (t.growth || 0) + 1; t.pow.fresh = 0; notes.push('Industry rises by 1 as new labour reaches the factories.'); }
+        else notes.push('Industry does not rise: no new labour has reached the factories.');
+      } }
     t.penalty = {}; t.last = s.turn; t.agenda = null; t.open = null; t.spent = 0; t.arrived = []; t.repaired = 0;
     return notes;
   }
@@ -635,8 +643,9 @@
     const got = s.lost.surr - t.pow.seen; t.pow.seen = s.lost.surr; t.pow.held += got;
     if (t.pow.policy === 'feed') {
       const go = Math.min(t.pow.held, 2); if (go) { t.pow.held -= go; t.pow.moving.push({ n: go, arrive: s.turn + 4 }); }
-      for (const m of t.pow.moving.filter((m) => m.arrive <= s.turn)) t.pow.labour += m.n; t.pow.moving = t.pow.moving.filter((m) => m.arrive > s.turn);
+      for (const m of t.pow.moving.filter((m) => m.arrive <= s.turn)) { t.pow.labour += m.n; t.pow.fresh = (t.pow.fresh || 0) + m.n; } t.pow.moving = t.pow.moving.filter((m) => m.arrive > s.turn);
     } else if (t.pow.seen > 0) { const die = Math.ceil(t.pow.held / 2); t.pow.held -= die; t.pow.dead += die; s.surr = Math.max(0.35, (s.surr || SURRENDER) - 0.03); }
+    for (const o of t.orders) if (o.arrive <= s.turn && o.est && !o.slipped && rng() < SLIP) { o.arrive = s.turn + 2; o.slipped = true; report.arrivals.push('delayed a month: ' + (o.k === 'rail' ? 'new rolling stock' : 'a ' + TYPES[PROD[o.k].type].n.toLowerCase() + ' piece')); } // Speer's dates are estimates
     for (const o of t.orders.filter((o) => o.arrive <= s.turn)) {
       if (o.k === 'rep') { let pts = o.pts || 0; t.credit.pz += o.pz || 0; t.credit.inf += o.inf || 0; t.credit.pts = (t.credit.pts || 0) + pts; }
       else if (o.k === 'rail') { s.pool += o.n; t.lineBonus[o.line] = (t.lineBonus[o.line] || 0) + o.n; report.arrivals.push(o.n + ' train' + (o.n > 1 ? 's' : '') + ' and capacity on the ' + LINES[o.line].name + ' line'); }
@@ -658,6 +667,6 @@
     if (fixed) { report.arrivals.push(fixed + ' damaged piece' + (fixed > 1 ? 's' : '') + ' repaired'); t.repaired += fixed; }
     t.fx = t.fx.filter((f) => f.until >= s.turn);
   }
-  const api = { TYPES, ORDER, FIN_OK, newGame, nbrs, sideOf, ground, enemyUnits, val, blocked, movable, move, snapshot, restore, airInRange, startBattle, rollRound, endBattle, nextPhase, supplied, pockets, sovietPhase, newTurn, dateOf, objectives, weather, frontDist, supplyInfo, migrate, forecast, lootState, lootLeft, linePlan, defaultAlloc, supplyStatus, setAlloc, setPriority, signOff, LINES, PROD, PLINES, HIST, AGENDA, minister, industry, labourBonus, budgetLeft, poolNow, fuelIncome, meetingDue, eta, openMeeting, todtAlloc, pipeOptions, pipeAction, agendaChoose, closeMeeting, powTrains, MAN, fuelCost, FUEL_IN, WEAR_MAX, setRng: (f) => (rng = f) };
+  const api = { TYPES, ORDER, FIN_OK, newGame, nbrs, sideOf, ground, enemyUnits, val, blocked, movable, move, snapshot, restore, airInRange, startBattle, rollRound, endBattle, nextPhase, supplied, pockets, sovietPhase, newTurn, dateOf, objectives, weather, frontDist, supplyInfo, migrate, forecast, lootState, lootLeft, linePlan, defaultAlloc, supplyStatus, setAlloc, setPriority, signOff, LINES, PROD, PLINES, HIST, AGENDA, minister, speer, costOf, industry, labourBonus, budgetLeft, poolNow, fuelIncome, meetingDue, eta, openMeeting, todtAlloc, pipeOptions, pipeAction, agendaChoose, closeMeeting, powTrains, MAN, fuelCost, FUEL_IN, WEAR_MAX, setRng: (f) => (rng = f) };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Game = api;
 })(typeof window !== 'undefined' ? window : globalThis);

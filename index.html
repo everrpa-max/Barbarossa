@@ -635,9 +635,12 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
     };
     s.surr = SURRENDER;
   }
-  const minister = (s) => (s.turn >= 18 ? 'Albert Speer' : 'Fritz Todt');
+  const speer = (s) => s.turn >= 18; // Todt was killed on 8 February 1942
+  const minister = (s) => (speer(s) ? 'Albert Speer' : 'Fritz Todt');
+  const SPEER_COST = { inf: 3, pz: 8, air: 6 }, SLIP = 0.25, GROWTH_CAP = 6;
+  const costOf = (s, k) => (speer(s) && SPEER_COST[k] ? SPEER_COST[k] : PROD[k].cost); // rationalisation begun under Todt pays off
   const labourBonus = (s) => Math.min(3, Math.floor(s.todt.pow.labour / 5));
-  const industry = (s) => IND + labourBonus(s);
+  const industry = (s) => IND + labourBonus(s) + (s.todt.growth || 0);
   const agendaCost = (s) => (s.todt.agenda && s.todt.agenda.trucks === 'take' ? 2 : 0);
   const budgetLeft = (s) => industry(s) - PLINES.reduce((a, k) => a + s.todt.alloc[k], 0) - s.todt.spent - agendaCost(s);
   const fxSum = (s, k) => s.todt.fx.filter((f) => f.k === k && f.until >= s.turn).reduce((a, f) => a + f.n, 0);
@@ -648,7 +651,7 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
   // when would this line's current build arrive at the present rate of spending
   function eta(s, k) {
     const b = s.todt.builds[k], P = PROD[k], rate = s.todt.alloc[k]; if (!b) return null;
-    const left = Math.max(0, P.cost - b.paid), months = left === 0 ? 0 : rate > 0 ? Math.ceil(left / rate) : Infinity;
+    const left = Math.max(0, costOf(s, k) - b.paid), months = left === 0 ? 0 : rate > 0 ? Math.ceil(left / rate) : Infinity;
     return months === Infinity ? null : Math.max(b.start + P.delay, s.turn + 2 * Math.max(0, months - 1));
   }
   function openMeeting(s, emergency) {
@@ -667,7 +670,7 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
   function pipeOptions(s) {
     const t = s.todt, out = [];
     t.orders.forEach((o, i) => { if (!PROD[o.k] || !PROD[o.k].type) return;
-      const rush = Math.ceil(PROD[o.k].cost * o.n / 2);
+      const rush = Math.ceil(costOf(s, o.k) * o.n / 2);
       if (o.arrive - s.turn > 2) out.push({ ref: 'o' + i, act: 'rush', label: 'Rush by a month', cost: rush, ok: budgetLeft(s) >= rush });
       if (o.k === 'pz') out.push({ ref: 'o' + i, act: 'break', label: 'Break up for replacements', cost: 0, ok: true, note: 'gives ' + 4 * o.n + ' panzer repair steps in 2 turns' }); });
     for (const k of ['inf', 'pz', 'air']) { const b = t.builds[k]; if (b && b.paid > 0) out.push({ ref: 'b' + k, act: 'cancel', label: 'Cancel and reclaim ' + Math.floor(b.paid / 2) + ' points', cost: 0, ok: true }); }
@@ -676,7 +679,7 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
   function pipeAction(s, ref, act) {
     const t = s.todt;
     if (ref[0] === 'o') { const o = t.orders[+ref.slice(1)]; if (!o) return false;
-      if (act === 'rush') { const c = Math.ceil(PROD[o.k].cost * o.n / 2); if (budgetLeft(s) < c || o.arrive - s.turn <= 2) return false; t.spent += c; o.arrive -= 2; o.rushed = true; return true; }
+      if (act === 'rush') { const c = Math.ceil(costOf(s, o.k) * o.n / 2); if (budgetLeft(s) < c || o.arrive - s.turn <= 2) return false; t.spent += c; o.arrive -= 2; o.rushed = true; return true; }
       if (act === 'break' && o.k === 'pz') { t.orders.splice(t.orders.indexOf(o), 1); t.orders.push({ k: 'rep', pz: 4 * o.n, inf: 0, arrive: s.turn + 2 }); return true; } }
     if (ref[0] === 'b' && act === 'cancel') { const k = ref.slice(1), b = t.builds[k]; if (!b) return false; t.spent -= Math.floor(b.paid / 2); t.builds[k] = null; return true; }
     return false;
@@ -701,16 +704,21 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
       let pts = t.alloc[k]; if (t.penalty[k]) pts = Math.floor(pts * 0.75);
       if (!pts) continue;
       if (k === 'rep') t.orders.push({ k: 'rep', pts, arrive: s.turn + PROD.rep.delay });
-      else if (k === 'rail') t.orders.push({ k: 'rail', n: pts, line: t.focus, arrive: s.turn + PROD.rail.delay });
+      else if (k === 'rail') t.orders.push({ k: 'rail', n: pts, line: t.focus, arrive: s.turn + PROD.rail.delay, est: speer(s) });
       else if (k !== 'fuel') {
         const P = PROD[k];
         while (pts > 0) {
           if (!t.builds[k]) { if (t.man < P.man) { notes.push('No manpower to start a new ' + P.name.toLowerCase() + ' piece: ' + pts + ' points wasted.'); break; } t.man -= P.man; t.builds[k] = { paid: 0, start: s.turn }; }
-          const b = t.builds[k], put = Math.min(pts, P.cost - b.paid); b.paid += put; pts -= put;
-          if (b.paid >= P.cost) { t.orders.push({ k, n: 1, arrive: Math.max(b.start + P.delay, s.turn + 2) }); t.builds[k] = null; }
+          const b = t.builds[k], cost = costOf(s, k), put = Math.max(0, Math.min(pts, cost - b.paid)); b.paid += put; pts -= put;
+          if (b.paid >= cost) { t.orders.push({ k, n: 1, arrive: Math.max(b.start + P.delay, s.turn + 2), est: speer(s) }); t.builds[k] = null; }
         }
       }
     }
+    if (speer(s)) { t.speerNoted = true; t.meetN = (t.meetN || 0) + 1;
+      if (t.meetN % 2 === 0 && (t.growth || 0) < GROWTH_CAP) {
+        if (t.pow.policy === 'feed' && (t.pow.fresh || 0) > 0) { t.growth = (t.growth || 0) + 1; t.pow.fresh = 0; notes.push('Industry rises by 1 as new labour reaches the factories.'); }
+        else notes.push('Industry does not rise: no new labour has reached the factories.');
+      } }
     t.penalty = {}; t.last = s.turn; t.agenda = null; t.open = null; t.spent = 0; t.arrived = []; t.repaired = 0;
     return notes;
   }
@@ -720,8 +728,9 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
     const got = s.lost.surr - t.pow.seen; t.pow.seen = s.lost.surr; t.pow.held += got;
     if (t.pow.policy === 'feed') {
       const go = Math.min(t.pow.held, 2); if (go) { t.pow.held -= go; t.pow.moving.push({ n: go, arrive: s.turn + 4 }); }
-      for (const m of t.pow.moving.filter((m) => m.arrive <= s.turn)) t.pow.labour += m.n; t.pow.moving = t.pow.moving.filter((m) => m.arrive > s.turn);
+      for (const m of t.pow.moving.filter((m) => m.arrive <= s.turn)) { t.pow.labour += m.n; t.pow.fresh = (t.pow.fresh || 0) + m.n; } t.pow.moving = t.pow.moving.filter((m) => m.arrive > s.turn);
     } else if (t.pow.seen > 0) { const die = Math.ceil(t.pow.held / 2); t.pow.held -= die; t.pow.dead += die; s.surr = Math.max(0.35, (s.surr || SURRENDER) - 0.03); }
+    for (const o of t.orders) if (o.arrive <= s.turn && o.est && !o.slipped && rng() < SLIP) { o.arrive = s.turn + 2; o.slipped = true; report.arrivals.push('delayed a month: ' + (o.k === 'rail' ? 'new rolling stock' : 'a ' + TYPES[PROD[o.k].type].n.toLowerCase() + ' piece')); } // Speer's dates are estimates
     for (const o of t.orders.filter((o) => o.arrive <= s.turn)) {
       if (o.k === 'rep') { let pts = o.pts || 0; t.credit.pz += o.pz || 0; t.credit.inf += o.inf || 0; t.credit.pts = (t.credit.pts || 0) + pts; }
       else if (o.k === 'rail') { s.pool += o.n; t.lineBonus[o.line] = (t.lineBonus[o.line] || 0) + o.n; report.arrivals.push(o.n + ' train' + (o.n > 1 ? 's' : '') + ' and capacity on the ' + LINES[o.line].name + ' line'); }
@@ -743,7 +752,7 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
     if (fixed) { report.arrivals.push(fixed + ' damaged piece' + (fixed > 1 ? 's' : '') + ' repaired'); t.repaired += fixed; }
     t.fx = t.fx.filter((f) => f.until >= s.turn);
   }
-  const api = { TYPES, ORDER, FIN_OK, newGame, nbrs, sideOf, ground, enemyUnits, val, blocked, movable, move, snapshot, restore, airInRange, startBattle, rollRound, endBattle, nextPhase, supplied, pockets, sovietPhase, newTurn, dateOf, objectives, weather, frontDist, supplyInfo, migrate, forecast, lootState, lootLeft, linePlan, defaultAlloc, supplyStatus, setAlloc, setPriority, signOff, LINES, PROD, PLINES, HIST, AGENDA, minister, industry, labourBonus, budgetLeft, poolNow, fuelIncome, meetingDue, eta, openMeeting, todtAlloc, pipeOptions, pipeAction, agendaChoose, closeMeeting, powTrains, MAN, fuelCost, FUEL_IN, WEAR_MAX, setRng: (f) => (rng = f) };
+  const api = { TYPES, ORDER, FIN_OK, newGame, nbrs, sideOf, ground, enemyUnits, val, blocked, movable, move, snapshot, restore, airInRange, startBattle, rollRound, endBattle, nextPhase, supplied, pockets, sovietPhase, newTurn, dateOf, objectives, weather, frontDist, supplyInfo, migrate, forecast, lootState, lootLeft, linePlan, defaultAlloc, supplyStatus, setAlloc, setPriority, signOff, LINES, PROD, PLINES, HIST, AGENDA, minister, speer, costOf, industry, labourBonus, budgetLeft, poolNow, fuelIncome, meetingDue, eta, openMeeting, todtAlloc, pipeOptions, pipeAction, agendaChoose, closeMeeting, powTrains, MAN, fuelCost, FUEL_IN, WEAR_MAX, setRng: (f) => (rng = f) };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Game = api;
 })(typeof window !== 'undefined' ? window : globalThis);
 
@@ -965,6 +974,7 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
   function paintMeeting() {
     const t = S.todt, em = t.open === 'emergency', who = G.minister(S), d = (turn) => G.dateOf(turn).replace(/ \d{4}$/, '');
     let h = '<h2>' + (em ? 'Emergency meeting with ' : 'Meeting with ') + who + '</h2><p class="hint">' + G.dateOf(S.turn) + (em ? '. Every line you change now loses a quarter of its output at the next monthly meeting. No output is added today.' : '. Monthly review of war production. Change nothing and the plan carries on.') + '</p>';
+    if (G.speer(S) && !t.speerNoted) h += '<div class="item"><h3>A new minister</h3><p>Fritz Todt was killed on 8 February when his aircraft crashed on leaving the Führer’s headquarters. Albert Speer has taken his place.</p><p>The rationalisation Todt began is now paying off: infantry costs 3 points, panzers 8, aircraft 6. Industry can rise by 1 every second meeting, but only if new labour is reaching the factories. Speer’s delivery dates are estimates: about one order in four slips a month.</p></div>';
     if (!em) {
       h += '<h3>Since we last met</h3><ul class="plain">';
       h += '<li>' + (t.arrived.length ? 'Delivered: ' + t.arrived.join(', ') + '.' : 'No new units were delivered.') + (t.repaired ? ' ' + t.repaired + ' damaged piece' + (t.repaired > 1 ? 's' : '') + ' repaired.' : '') + '</li>';
@@ -977,17 +987,17 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
     const orders = t.orders.map((o, i) => [o, i]).sort((a, b) => a[0].arrive - b[0].arrive);
     for (const [o, i] of orders) {
       const what = o.k === 'rep' ? 'Repairs: ' + [o.pts ? o.pts + ' point' + (o.pts > 1 ? 's' : '') : '', o.pz ? o.pz + ' panzer step' + (o.pz > 1 ? 's' : '') : ''].filter(Boolean).join(', ') : o.k === 'rail' ? o.n + ' train' + (o.n > 1 ? 's' : '') + ' and capacity, ' + G.LINES[o.line].name + ' line' : o.k === 'depot' ? 'Depots: +' + o.n + ' capacity, ' + G.LINES[o.line].name + ' line' : o.n + ' ' + T[G.PROD[o.k].type].n.toLowerCase() + ' piece' + (o.n > 1 ? 's' : '');
-      h += '<li><b>' + d(o.arrive) + '</b> ' + what + (o.rushed ? ' <small>(rushed)</small>' : '') + '<div class="acts">' + btns('o' + i) + '</div></li>';
+      h += '<li><b>' + (o.est && !o.slipped ? 'est. ' : '') + d(o.arrive) + '</b> ' + what + (o.rushed ? ' <small>(rushed)</small>' : '') + (o.slipped ? ' <small>(slipped a month)</small>' : '') + '<div class="acts">' + btns('o' + i) + '</div></li>';
     }
     for (const k of ['pz', 'inf', 'air']) { const b = t.builds[k]; if (!b) continue; const e = G.eta(S, k), P = G.PROD[k];
-      h += '<li><b>' + (e ? d(e) + ' at the earliest' : 'Stalled') + '</b> ' + T[P.type].n + ' piece under construction, ' + b.paid + ' of ' + P.cost + ' points paid<div class="acts">' + btns('b' + k) + '</div></li>'; }
+      h += '<li><b>' + (e ? (G.speer(S) ? 'est. ' : '') + d(e) + ' at the earliest' : 'Stalled') + '</b> ' + T[P.type].n + ' piece under construction, ' + Math.min(b.paid, G.costOf(S, k)) + ' of ' + G.costOf(S, k) + ' points paid<div class="acts">' + btns('b' + k) + '</div></li>'; }
     if (!orders.length && !['pz', 'inf', 'air'].some((k) => t.builds[k])) h += '<li>Nothing is on order.</li>';
-    h += '</ul><h3>' + (em ? 'Standing plan' : 'This month') + '</h3><p class="hint"><b>Industry ' + G.industry(S) + '</b>' + (G.labourBonus(S) ? ' (12 + ' + G.labourBonus(S) + ' from prisoner labour)' : '') + ' · <b class="' + (G.budgetLeft(S) < 0 ? 'k o' : '') + '">' + (G.budgetLeft(S) < 0 ? 'over by ' + -G.budgetLeft(S) : G.budgetLeft(S) + ' unspent') + '</b> · Manpower ' + t.man + (em ? '' : ' (+' + G.MAN + ' now)') + ' · Fuel income ' + G.fuelIncome(S) + ' a turn</p><div class="rows">';
+    h += '</ul><h3>' + (em ? 'Standing plan' : 'This month') + '</h3><p class="hint"><b>Industry ' + G.industry(S) + '</b>' + (G.labourBonus(S) || t.growth ? ' (12' + (G.labourBonus(S) ? ' + ' + G.labourBonus(S) + ' prisoner labour' : '') + (t.growth ? ' + ' + t.growth + ' under Speer' : '') + ')' : '') + ' · <b class="' + (G.budgetLeft(S) < 0 ? 'k o' : '') + '">' + (G.budgetLeft(S) < 0 ? 'over by ' + -G.budgetLeft(S) : G.budgetLeft(S) + ' unspent') + '</b> · Manpower ' + t.man + (em ? '' : ' (+' + G.MAN + ' now)') + ' · Fuel income ' + G.fuelIncome(S) + ' a turn</p><div class="rows">';
     for (const k of G.PLINES) { const P = G.PROD[k], n = t.alloc[k], b = t.builds[k]; let y;
       if (k === 'rep') y = n ? n + ' point' + (n > 1 ? 's' : '') + ' of repairs on ' + d(S.turn + P.delay) + '. A panzer step costs 2, an infantry step 1 plus manpower' : 'No repairs. Damaged pieces stay damaged';
       else if (k === 'fuel') y = (6 + 2 * n) + ' fuel a turn';
       else if (k === 'rail') y = n ? '+' + n + ' train' + (n > 1 ? 's' : '') + ' and capacity on the ' + G.LINES[t.focus].name + ' line from ' + d(S.turn + P.delay) : 'No new rolling stock';
-      else { const e = G.eta(S, k); y = 'A piece costs ' + P.cost + (P.man ? ' and ' + P.man + ' manpower' : '') + ', at least ' + (P.delay / 2) + ' months. ' + (b ? 'Current one ' + b.paid + '/' + P.cost + (e ? ', due ' + d(e) : ', stalled') : n ? 'A new one starts now' : 'Nothing building'); }
+      else { const e = G.eta(S, k); y = 'A piece costs ' + G.costOf(S, k) + (P.man ? ' and ' + P.man + ' manpower' : '') + ', at least ' + (P.delay / 2) + ' months. ' + (b ? 'Current one ' + Math.min(b.paid, G.costOf(S, k)) + '/' + G.costOf(S, k) + (e ? ', due ' + d(e) : ', stalled') : n ? 'A new one starts now' : 'Nothing building'); }
       h += '<div class="row ln"><span class="nm">' + P.name + (t.penalty[k] ? ' <small class="bad">−25% next month</small>' : '') + '<br><small>' + y + '</small></span><button type="button" class="st" data-m="alloc" data-k="' + k + '" data-d="-1" aria-label="Less to ' + P.name + '">−</button><b class="q">' + n + '</b><button type="button" class="st" data-m="alloc" data-k="' + k + '" data-d="1" aria-label="More to ' + P.name + '">+</button></div>'; }
     h += '</div>' + seg('New units arrive at', t.dest, [['East Prussia', 'E. Prussia'], ['Warsaw', 'Warsaw'], ['Lublin', 'Lublin']]) + seg('Railway focus', t.focus, [['N', 'North'], ['C', 'Centre'], ['S', 'South']]);
     if (t.done.pow) h += seg('Prisoners', t.pow.policy, [['feed', 'Feed, move west'], ['neglect', 'Leave in camps']]);

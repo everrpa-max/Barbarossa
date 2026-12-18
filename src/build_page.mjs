@@ -2,7 +2,7 @@ import fs from 'fs'; import {SETUP} from './setup.mjs';
 const here=new URL('.',import.meta.url).pathname;
 const m=JSON.parse(fs.readFileSync(here+'map.json'));
 const RIVER=['Riga','Daugavpils','Polotsk','Vitebsk','Mogilev','Kiev','Cherkassy','Dnepropetrovsk','Zaporozhye'];
-const T=m.terr.map(t=>({n:t.name,o:t.owner,f:t.flags.concat(RIVER.includes(t.name)?['river']:[]),xy:t.xy,d:t.mp.map(poly=>poly.map(r=>'M'+r.map(p=>p.join(',')).join('L')+'Z').join('')).join(''),u:SETUP[t.name]||null}));
+const T=m.terr.map(t=>({n:t.name,o:t.owner,f:t.flags.concat(RIVER.includes(t.name)?['river']:[],['Moscow','Leningrad'].includes(t.name)?['fort']:[]),xy:t.xy,d:t.mp.map(poly=>poly.map(r=>'M'+r.map(p=>p.join(',')).join('L')+'Z').join('')).join(''),u:SETUP[t.name]||null}));
 import {createRequire} from 'module'; const G=createRequire(import.meta.url)('./game.js');
 // army group boundaries: the borders shared by neighbouring territories that sit on different rail lines
 const zoneOf=n=>G.ZONE[n]||G.HOME[n]; const edges={};
@@ -47,6 +47,7 @@ svg{width:100%;height:100%;display:block;touch-action:none;user-select:none;-web
 .zl{font-size:7.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;pointer-events:none;paint-order:stroke;stroke:#fff;stroke-width:2px;stroke-opacity:.7}
 .sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px}
 .rl1{stroke:#1f2326;stroke-width:3.6;fill:none;pointer-events:none}.rl2{stroke:#fff;stroke-width:1.6;stroke-dasharray:5 5;fill:none;pointer-events:none}
+.cutx{font-size:20px;font-weight:700;fill:#d0281c;paint-order:stroke;stroke:#fff;stroke-width:3px;pointer-events:none}
 .loot{stroke:#fff;stroke-width:.8;pointer-events:none}.loot.fresh,.loot.active{fill:#3c9a52}.loot.spent{fill:none;stroke:#8a8a8a;stroke-width:1.2}.lootn{font-size:8px;font-weight:700;fill:#1f5a2c;pointer-events:none}
 .cr{stroke:#fff;stroke-width:1}.free .cr{stroke-width:2}.spent{opacity:.42}.atkc .cr{stroke:var(--hi);stroke-width:2.5}.cut .cr{stroke-dasharray:3 2}
 #toast{position:absolute;left:12px;right:12px;bottom:12px;background:var(--ink);color:#fff;font-size:14px;padding:10px 12px;border-radius:8px;text-align:center}

@@ -2,7 +2,7 @@
 const G=require('./game.js'); const fs=require('fs'); const m=JSON.parse(fs.readFileSync(__dirname+'/map.json'));
 const RIVER=['Riga','Daugavpils','Polotsk','Vitebsk','Mogilev','Kiev','Cherkassy','Dnepropetrovsk','Zaporozhye'];
 (async()=>{ const {SETUP}=await import('./setup.mjs');
-const D={T:m.terr.map(t=>({n:t.name,o:t.owner,f:t.flags.concat(RIVER.includes(t.name)?['river']:[]),xy:t.xy,u:SETUP[t.name]||null})),adj:m.adj};
+const D={T:m.terr.map(t=>({n:t.name,o:t.owner,f:t.flags.concat(RIVER.includes(t.name)?['river']:[],['Moscow','Leningrad'].includes(t.name)?['fort']:[]),xy:t.xy,u:SETUP[t.name]||null})),adj:m.adj};
 const T=G.TYPES; const dM=(()=>{const d={Moscow:0},q=['Moscow'];while(q.length){const t=q.shift();for(const x of G.nbrs(D,t))if(d[x]===undefined&&!(D.T.find(y=>y.n===x).f.includes('marsh'))){d[x]=d[t]+1;q.push(x);}}return d;})();
 const CENTRE=['Suwalki','Warsaw','Siedlce'];
 function fight(s){ for(const t of Object.keys(s.battles)){ const b=G.startBattle(s,t,D); for(const a of G.airInRange(s,D,t)) if(b.air.length<s.fuel) b.air.push(a); let r=0; while(!b.over&&r++<10) G.rollRound(s,b); G.endBattle(s,b,!b.over);} }

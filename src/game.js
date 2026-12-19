@@ -21,7 +21,7 @@
   const tn = (k, d) => (TUNE[k] === undefined ? d : TUNE[k]);
   const FUEL_START = tn('FUEL_START', 60), FUEL_IN = tn('FUEL_IN', 14), FUEL_CAP = tn('FUEL_CAP', 80), WEAR_MAX = tn('WEAR_MAX', 10), WEAR_REST = 3, FORAGE_TURNS = 2;
   const REACH = tn('REACH', 2), CONV = tn('CONV', 1), LUNGE = tn('LUNGE', 0), OOS_NOATT = tn('OOS_NOATT', 1);
-  const FORT = tn('FORT', 1), DEPTH = tn('DEPTH', 1), FLANK = tn('FLANK', 1), RETREAT_FROM = tn('RETREAT_FROM', 4), SOV_LATE = tn('SOV_LATE', 4), SOV_SKILL = tn('SOV_SKILL', 1), MILITIA = tn('MILITIA', 4), PARTISANS = tn('PARTISANS', 1), WINTER_RAIL = tn('WINTER_RAIL', 0.7), ESCALATE = tn('ESCALATE', 1), LEASH = tn('LEASH', 1), SCREEN = tn('SCREEN', 1), FRONT = tn('FRONT', 0), FORT_KEEP = tn('FORT_KEEP', 5), SOV_DEF_FROM = tn('SOV_DEF_FROM', 99), MUD_ATT = tn('MUD_ATT', 0);
+  const FORT = tn('FORT', 1), DEPTH = tn('DEPTH', 1), FLANK = tn('FLANK', 1), RETREAT_FROM = tn('RETREAT_FROM', 4), SOV_LATE = tn('SOV_LATE', 4), SOV_SKILL = tn('SOV_SKILL', 1), MILITIA = tn('MILITIA', 4), PARTISANS = tn('PARTISANS', 1), WINTER_RAIL = tn('WINTER_RAIL', 0.7), ESCALATE = tn('ESCALATE', 1), LEASH = tn('LEASH', 1), SCREEN = tn('SCREEN', 1), FRONT = tn('FRONT', 0), FORT_KEEP = tn('FORT_KEEP', 5), SOV_DEF_FROM = tn('SOV_DEF_FROM', 99), STOCK_CAP = tn('STOCK_CAP', 12), STOCK_RATE = tn('STOCK_RATE', 4), MUD_ATT = tn('MUD_ATT', 0);
   // rail lines: every line draws on the one German pool of trains. Minor allies supply themselves only on their own soil
   const TRAINS = tn('TRAINS', 34), LINE_BASE = tn('LINE_BASE', 22), LINE_DROP = tn('LINE_DROP', 3), LINE_MIN = 4;
   const LINES = { N: { name: 'North', pool: 1 }, C: { name: 'Centre', pool: 1 }, S: { name: 'South', pool: 1 } };
@@ -147,7 +147,7 @@
     return out;
   }
   function startBattle(s, target, D) {
-    return { target, att: s.battles[target], def: enemyUnits(s, target, 'A'), air: [], round: 0, over: false, result: null, attSide: 'A', river: !!D && info(D)[target].f.includes('river'), fort: !!(FORT && D && info(D)[target].f.includes('fort') && s.ctrl[target] === 'S') };
+    return { target, att: s.battles[target], def: enemyUnits(s, target, 'A'), air: [], round: 0, over: false, result: null, attSide: 'A', river: !!D && info(D)[target].f.includes('river'), fort: !!(FORT && D && info(D)[target].f.includes('fort') && s.ctrl[target] === 'S' && ((s.siege || {})[target] || 0) < 2) };
   }
   function applyHits(units, hits) {
     let taken = 0;
@@ -206,7 +206,7 @@
   // ---- supply and the Soviet reply ----
   function supplied(s, D, side) {
     const ok = new Set(), q = [];
-    for (const t of D.T) if (t.o !== 'X' && (t.f.includes('src') || (FORT && t.f.includes('fort'))) && (t.o === 'S') === (side === 'S') && s.ctrl[t.n] === side) { ok.add(t.n); q.push(t.n); } // a fortress city feeds its own garrison
+    for (const t of D.T) if (t.o !== 'X' && (t.f.includes('src') || (FORT && t.f.includes('fort'))) && !(side === 'S' && t.f.includes('fort') && t.n !== 'Leningrad' && ((s.siege || {})[t.n] || 0) >= 3) && (t.o === 'S') === (side === 'S') && s.ctrl[t.n] === side) { ok.add(t.n); q.push(t.n); } // a fortress city feeds its own garrison
     while (q.length) { const t = q.shift(); for (const n of nbrs(D, t)) if (s.ctrl[n] === side && !ok.has(n)) { ok.add(n); q.push(n); } }
     return ok;
   }
@@ -274,8 +274,20 @@
       if (T.nat === 'F' || (s.ctrl[n] === 'A' && terr(D, n).o !== 'S')) lvl = 'full';
       st[u.id] = lvl;
     }
-    for (const k in lines) { let b = alloc[k] || 0; short[k] = 0; for (const x of lines[k].units) { if (b >= x.need) b -= x.need; else { short[k]++; if (st[x.u.id] === 'full') st[x.u.id] = 'strained'; } } }
-    return { st, short };
+    // trains first, then the line's stockpile; whatever a line cannot use is banked at its railhead for later
+    const stock = s.stock || {}, use = {}, gain = {};
+    let free = poolNow(s) - Object.keys(lines).reduce((a, k) => a + (alloc[k] || 0), 0);
+    for (const k of [s.prio].concat(Object.keys(lines)).filter((k, i, a) => k && lines[k] && a.indexOf(k) === i)) {
+      let b = alloc[k] || 0, left = stock[k] || 0; short[k] = 0; use[k] = 0;
+      for (const x of lines[k].units) {
+        if (b >= x.need) b -= x.need;
+        else if (b + left >= x.need) { const d = x.need - b; left -= d; use[k] += d; b = 0; }
+        else { short[k]++; if (st[x.u.id] === 'full') st[x.u.id] = 'strained'; }
+      }
+      const extra = Math.max(0, Math.min(free, lines[k].ceiling - (alloc[k] || 0))); free -= extra; // unassigned trains fill spare capacity
+      gain[k] = lines[k].units.length ? Math.max(0, Math.min(STOCK_CAP - left, STOCK_RATE, Math.floor(b + extra))) : 0; // only a line with troops beyond the border builds a forward dump, a few trains a turn
+    }
+    return { st, short, use, gain };
   }
   function setAlloc(s, D, k, delta) {
     const lines = linePlan(s, D), al = s.alloc || defaultAlloc(s, lines); if (!lines[k] || !lines[k].pool) return al;
@@ -293,6 +305,7 @@
       u.short = res.st[u.id] === 'full' ? 0 : (u.short || 0) + 1; // turns in a row without full supply
       const T = TYPES[u.type]; u.mp = (mud || u.oos || (LEASH && u.strained)) && T.armor ? 1 : T.m;
     }
+    s.stock = s.stock || {}; for (const k in res.gain) s.stock[k] = Math.max(0, (s.stock[k] || 0) - res.use[k] + res.gain[k]);
     s.phase = 'move1'; return res;
   }
   // track is regauged behind the advance: up to two territories a turn along each line, one turn after capture
@@ -318,6 +331,7 @@
   function sovietPhase(s, D) {
     const log = [];
     s._adj = (n) => nbrs(D, n);
+    s.siege = s.siege || {}; for (const t of D.T) if (t.f.includes('fort') && t.n !== 'Leningrad') s.siege[t.n] = s.ctrl[t.n] === 'S' && nbrs(D, t.n).every((x) => s.ctrl[x] === 'A') ? (s.siege[t.n] || 0) + 1 : 0; // turns fully encircled
     for (const n in s.units) for (const u of s.units[n]) delete u.acted;
     const cnt = (comp) => comp.reduce((a, t) => a + s.units[t].filter((u) => sideOf(u) === 'S').length, 0);
     for (const comp of pockets(s, D, 'S')) {
@@ -588,7 +602,7 @@
     pz: { name: 'Panzers', type: 'G_pz', cost: 10, man: 1, delay: 8 },
     air: { name: 'Aircraft', type: 'G_air', cost: 8, man: 0, delay: 6 },
     fuel: { name: 'Fuel', note: FUEL_PER + ' fuel a turn for each point, on top of ' + FUEL_BASE, delay: 0 },
-    rail: { name: 'Railways', note: 'each point adds a train to the pool and a train of capacity on your focus line', delay: 4 },
+    rail: { name: 'Railways', note: 'each point adds a train to the pool and a train of capacity on your focus line', delay: 2 },
   };
   const PLINES = ['rep', 'inf', 'pz', 'air', 'fuel', 'rail'];
   const HIST = { rep: 1, inf: 2, pz: 3, air: 2, fuel: 4, rail: 0 }; // roughly how 1941 output was actually spent
@@ -733,6 +747,6 @@
     if (fixed) { report.arrivals.push(fixed + ' damaged piece' + (fixed > 1 ? 's' : '') + ' repaired'); t.repaired += fixed; }
     t.fx = t.fx.filter((f) => f.until >= s.turn);
   }
-  const api = { TYPES, ORDER, FIN_OK, newGame, nbrs, sideOf, ground, enemyUnits, val, blocked, movable, move, snapshot, restore, airInRange, startBattle, rollRound, endBattle, nextPhase, supplied, pockets, sovietPhase, newTurn, dateOf, objectives, victory, partisanChance, weather, frontDist, supplyInfo, migrate, forecast, lootState, lootLeft, linePlan, defaultAlloc, supplyStatus, setAlloc, setPriority, signOff, LINES, ZONE, HOME, PROD, PLINES, HIST, AGENDA, minister, speer, costOf, industry, labourBonus, budgetLeft, poolNow, fuelIncome, meetingDue, eta, openMeeting, todtAlloc, pipeOptions, pipeAction, agendaChoose, closeMeeting, powTrains, MAN, fuelCost, FUEL_IN, WEAR_MAX, setRng: (f) => (rng = f) };
+  const api = { TYPES, ORDER, FIN_OK, newGame, nbrs, sideOf, ground, enemyUnits, val, blocked, movable, move, snapshot, restore, airInRange, startBattle, rollRound, endBattle, nextPhase, supplied, pockets, sovietPhase, newTurn, dateOf, objectives, victory, partisanChance, weather, frontDist, supplyInfo, migrate, forecast, lootState, lootLeft, linePlan, defaultAlloc, supplyStatus, setAlloc, setPriority, signOff, LINES, ZONE, HOME, STOCK_CAP, STOCK_RATE, PROD, PLINES, HIST, AGENDA, minister, speer, costOf, industry, labourBonus, budgetLeft, poolNow, fuelIncome, meetingDue, eta, openMeeting, todtAlloc, pipeOptions, pipeAction, agendaChoose, closeMeeting, powTrains, MAN, fuelCost, FUEL_IN, WEAR_MAX, setRng: (f) => (rng = f) };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Game = api;
 })(typeof window !== 'undefined' ? window : globalThis);

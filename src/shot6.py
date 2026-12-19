@@ -11,7 +11,7 @@ with sync_playwright() as p:
             if pg.query_selector('#ball'): pg.click('#ball'); pg.wait_for_timeout(40)
             if pg.query_selector('#bnext'): pg.click('#bnext'); pg.wait_for_timeout(40)
             if pg.is_hidden('#modal'):
-                if pg.inner_text('#phase').startswith('Exploit'): return
+                if pg.inner_text('#phase').lower().startswith('exploit'): return
                 pg.click('#go'); pg.wait_for_timeout(60)
     def endturn():
         pg.click('#go'); pg.wait_for_timeout(80); fight()

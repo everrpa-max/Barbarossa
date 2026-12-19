@@ -21,6 +21,7 @@
   const tn = (k, d) => (TUNE[k] === undefined ? d : TUNE[k]);
   const FUEL_START = tn('FUEL_START', 60), FUEL_IN = tn('FUEL_IN', 14), FUEL_CAP = tn('FUEL_CAP', 80), WEAR_MAX = tn('WEAR_MAX', 10), WEAR_REST = 3, FORAGE_TURNS = 2;
   const REACH = tn('REACH', 2), CONV = tn('CONV', 1), LUNGE = tn('LUNGE', 0), OOS_NOATT = tn('OOS_NOATT', 1);
+  const FORT_HOLD = tn('FORT_HOLD', 1);
   const FORT = tn('FORT', 1), DEPTH = tn('DEPTH', 1), FLANK = tn('FLANK', 1), RETREAT_FROM = tn('RETREAT_FROM', 4), SOV_LATE = tn('SOV_LATE', 4), SOV_SKILL = tn('SOV_SKILL', 1), MILITIA = tn('MILITIA', 4), PARTISANS = tn('PARTISANS', 1), WINTER_RAIL = tn('WINTER_RAIL', 0.7), ESCALATE = tn('ESCALATE', 1), LEASH = tn('LEASH', 1), SCREEN = tn('SCREEN', 1), FRONT = tn('FRONT', 0), FORT_KEEP = tn('FORT_KEEP', 5), SOV_DEF_FROM = tn('SOV_DEF_FROM', 99), STOCK_CAP = tn('STOCK_CAP', 12), STOCK_RATE = tn('STOCK_RATE', 4), MUD_ATT = tn('MUD_ATT', 0);
   // rail lines: every line draws on the one German pool of trains. Minor allies supply themselves only on their own soil
   const TRAINS = tn('TRAINS', 34), LINE_BASE = tn('LINE_BASE', 22), LINE_DROP = tn('LINE_DROP', 3), LINE_MIN = 4;
@@ -469,7 +470,8 @@
         if (s.ctrl[n] !== 'S' || !sup.has(n)) continue;
         const us = s.units[n].filter((u) => !u.acted && !u.oos && u.steps > 0), rifles = us.filter((u) => !TYPES[u.type].armor), mech = us.filter((u) => TYPES[u.type].armor);
         let keep = winter || allout ? 1 : Math.max(1, Math.ceil(rifles.length / 2)); if (isObj(D, n)) keep = Math.max(keep, 3); if (info(D)[n].f.includes('fort')) keep = Math.max(keep, FORT_KEEP);
-        const send = mech.concat(rifles.slice(0, Math.max(0, rifles.length - keep)));
+        let send = mech.concat(rifles.slice(0, Math.max(0, rifles.length - keep)));
+        if (FORT_HOLD && info(D)[n].f.includes('fort')) send = winter ? us.slice().sort((a, b) => val(s, b, 'a') - val(s, a, 'a')).slice(0, Math.max(0, s.units[n].length - (FORT_KEEP + 3))) : []; // a fortress garrison stays put; only the winter offensive draws on its surplus
         if (send.length && send.length === s.units[n].length) send.shift(); // never empty the territory
         for (const u of send) force.push([u, n]);
       }
@@ -534,7 +536,7 @@
     for (const N of needy) {
       const dN = bfs(D, N, (x) => s.ctrl[x] === 'S');
       const donors = [];
-      for (const M in s.ctrl) { if (s.ctrl[M] !== 'S' || !sup.has(M) || fd[M] < 2 || (fd[N] === 2 && fd[M] < 3 && cnt(M) < 2) || M === N || dN[M] === undefined || dN[M] > 3) continue; const spare = cnt(M) - (isObj(D, M) ? 2 : 0); s.units[M].filter((u) => !u.acted).slice(0, Math.max(0, spare)).forEach((u) => donors.push([dN[M], u, M])); }
+      for (const M in s.ctrl) { if (s.ctrl[M] !== 'S' || !sup.has(M) || fd[M] < 2 || (fd[N] === 2 && fd[M] < 3 && cnt(M) < 2) || M === N || dN[M] === undefined || dN[M] > 3) continue; const spare = FORT_HOLD && info(D)[M].f.includes('fort') ? (fd[M] <= 3 ? 0 : cnt(M) - (FORT_KEEP + 3)) : cnt(M) - (isObj(D, M) ? 2 : 0); s.units[M].filter((u) => !u.acted).slice(0, Math.max(0, spare)).forEach((u) => donors.push([dN[M], u, M])); }
       donors.sort((a, b) => a[0] - b[0]);
       let need = want(N) - cnt(N);
       for (const [d, u, M] of donors) {

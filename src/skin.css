@@ -1,0 +1,77 @@
+<style>
+/* Lagekarte skin: a General Staff situation map on a table, minutes typed at the ministry.
+   Display and labels: Barlow Condensed (a DIN-like signage face). Minutes: Courier Prime. */
+:root{ --sea:#b9cdd4; --sea2:#a9c0c9; --paper:#ebe6d6; --ink:#20262b; --line:#5d5248; --axis:#45525c; --sov:#a3312a; --hi:#e8b93b; --atk:#c4281c;
+ --font:"Barlow",-apple-system,"Helvetica Neue",Arial,sans-serif; --disp:"Barlow Condensed","Arial Narrow",Arial,sans-serif; --type:"Courier Prime","Courier New",Courier,monospace }
+html,body{background:#1b2024;font-family:var(--font)}
+header{display:block;background:linear-gradient(#262d33,#1b2024);border-bottom:2px solid #0e1114;padding:8px 12px 9px}
+.hr{display:flex;align-items:center;gap:8px}.hr+.hr{margin-top:6px}.hr h1,.hr #phase{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+header h1{font-family:var(--disp);font-size:19px;font-weight:600;letter-spacing:.04em;text-transform:uppercase}
+#objs{font-family:var(--disp);font-size:16px;letter-spacing:.04em;color:var(--hi)}
+#phase{font-family:var(--disp);font-size:15px;letter-spacing:.06em;text-transform:uppercase;opacity:.8}
+header button{font-family:var(--disp);font-size:15px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;background:#333c44;border:1px solid #4a555e;border-radius:4px;padding:6px 10px}
+#go{background:var(--hi);border-color:#b98f1f;color:#20262b}
+#wrap{background:var(--sea)}
+.t{stroke:var(--line);stroke-width:.8;stroke-opacity:.75}
+.t.x{stroke:#cfc9b8;stroke-width:.5}
+.t.sel{stroke:#111;stroke-width:4;stroke-opacity:1}.t.nb{stroke:var(--hi);stroke-width:4;stroke-opacity:1}.t.atk{stroke:var(--atk);stroke-width:4;stroke-opacity:1}
+.t.oos{stroke:var(--sov);stroke-width:2.5;stroke-dasharray:5 4;stroke-opacity:1}
+.coast{fill:none;stroke:#8fb0bd;stroke-width:9;stroke-opacity:.55;stroke-linejoin:round;pointer-events:none}
+.coast2{fill:none;stroke:#dfeaec;stroke-width:3.5;stroke-opacity:.8;stroke-linejoin:round;pointer-events:none}
+.border41{fill:none;stroke:#20262b;stroke-width:2.6;stroke-dasharray:1 5 9 5;stroke-linecap:round;pointer-events:none;vector-effect:non-scaling-stroke;opacity:.8}
+.lab{font-family:var(--disp);font-size:10.5px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;fill:#20262b;stroke:#f3efe2;stroke-width:2.6px;stroke-opacity:.75}
+.lab.obj{font-size:13px;font-weight:700;letter-spacing:.09em}
+.zl{font-family:var(--disp);font-size:7px;letter-spacing:.14em}
+.sealab{font-family:var(--disp);font-style:italic;font-size:17px;letter-spacing:.42em;fill:#5f8494;opacity:.75;pointer-events:none;text-transform:uppercase}
+.neut{font-family:var(--disp);font-style:italic;font-size:12px;letter-spacing:.3em;fill:#8c8676;pointer-events:none;text-transform:uppercase}
+.cart rect{fill:#f1ecdc;stroke:#20262b;stroke-width:1.2}.cart .c1{font-family:var(--disp);font-size:9px;letter-spacing:.3em;fill:#5d5248}.cart .c2{font-family:var(--disp);font-size:21px;font-weight:700;letter-spacing:.12em;fill:#20262b}.cart .c3{font-family:var(--type);font-size:8px;fill:#5d5248}.cart line,.cart path{stroke:#20262b}
+.cn{font-family:var(--disp);font-size:12.5px;font-weight:700}
+.csh{fill:#000;opacity:.28}
+.cr{stroke:#f3efe2;stroke-width:1}
+.bring{fill:none;stroke:var(--atk);stroke-width:3;pointer-events:none;animation:ring 1.4s ease-out infinite}
+@keyframes ring{0%{r:16;opacity:.95}100%{r:46;opacity:0}}
+#toast{font-family:var(--font);background:#20262b;border:1px solid #4a555e;border-radius:4px}
+#sheet{background:#f6f2e6;border-top:3px double #20262b}
+#sheet h2,#card h2{font-family:var(--disp);font-size:22px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;line-height:1.1}
+#sheet p,#card p{color:#4c463c}
+.st{background:#ebe6d6;border-color:#a79f8c;border-radius:4px;font-family:var(--disp);font-weight:600}
+.q{font-family:var(--disp);font-size:18px;font-weight:600}
+.next{font-family:var(--disp);font-size:16px;letter-spacing:.06em;text-transform:uppercase;border-radius:4px;background:#20262b}
+.prio button{font-family:var(--disp);font-size:14px;letter-spacing:.04em;text-transform:uppercase;border-radius:4px;background:#ebe6d6}
+.prio button.on{background:#20262b}
+.item{background:#ebe6d6;border-radius:4px;border-left:4px solid var(--hi)}
+/* battle: the map stays in view above the card */
+#modal.peek{background:linear-gradient(rgba(20,22,24,0) 0,rgba(20,22,24,0) 36%,rgba(20,22,24,.5) 46%);pointer-events:none}
+#modal.peek #card{pointer-events:auto;max-height:57%;border-top:3px solid var(--atk)}
+#card{background:#f6f2e6;border-radius:6px 6px 0 0;box-shadow:0 -6px 24px rgba(0,0,0,.35)}
+.vs{border:1px solid #c9c1ad;border-radius:4px;overflow:hidden;gap:0}
+.vs>div{padding:8px 10px}.vs>div:first-child{background:#dfe4e6;border-right:1px solid #c9c1ad}.vs>div:last-child{background:#efdcd6}
+.vs b{font-family:var(--disp);font-size:14px;letter-spacing:.08em;text-transform:uppercase}
+.rounds{border-color:#c9c1ad}
+.rd b{font-family:var(--disp);letter-spacing:.08em;text-transform:uppercase;font-size:13px}
+.die{width:24px;height:24px;border:0;background:none;vertical-align:middle}
+.die rect{fill:#fbf8ee;stroke:#8d8676;stroke-width:1.2}.die circle{fill:#5d5248}
+.die.hit rect{fill:#20262b;stroke:#20262b}.die.hit circle{fill:#f6f2e6}
+.rd.new .die{animation:tumble .45s cubic-bezier(.2,.9,.3,1.2) both}
+.rd.new .die:nth-child(2n){animation-delay:.05s}.rd.new .die:nth-child(3n){animation-delay:.1s}
+@keyframes tumble{0%{transform:translateY(-14px) rotate(-200deg) scale(.6);opacity:0}100%{transform:none;opacity:1}}
+.btns button{font-family:var(--disp);font-size:17px;letter-spacing:.06em;text-transform:uppercase;border-radius:4px;background:#ebe6d6;border-color:#a79f8c}
+.btns .pri{background:#20262b;border-color:#20262b}
+.res{font-family:var(--disp);font-size:19px!important;letter-spacing:.05em;text-transform:uppercase}
+.log li{border-left-width:4px;background:#efeadb;padding-right:8px}
+/* the minister's minutes */
+#card.memo{font-family:var(--type);background:#f4efdf;background-image:repeating-linear-gradient(0deg,rgba(60,50,30,.035) 0 1px,transparent 1px 27px);padding:18px 18px 16px;position:relative}
+#card.memo h2{font-family:var(--type);font-size:17px;text-transform:none;letter-spacing:0;font-weight:700;margin:10px 0 2px;line-height:1.25}
+#card.memo h3{font-family:var(--type);font-size:13px;text-transform:uppercase;letter-spacing:.14em;border-top:1px solid #20262b;border-bottom:0;margin:16px 0 8px;padding-top:8px}
+#card.memo p,#card.memo li,#card.memo .hint{font-size:13px!important;color:#2b2a26;line-height:1.45}
+.lh{display:flex;justify-content:space-between;gap:10px;font-family:var(--disp);font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:#20262b;border-bottom:3px double #20262b;padding-bottom:7px}
+.lh b{font-weight:700}
+.stamp{position:absolute;top:44px;right:14px;font-family:var(--disp);font-weight:700;font-size:19px;letter-spacing:.22em;color:#b3261b;border:3px solid #b3261b;border-radius:3px;padding:1px 9px 0;transform:rotate(7deg);opacity:.72;mix-blend-mode:multiply;pointer-events:none}
+.sig{font-family:var(--type);font-size:13px;margin:14px 0 4px;text-align:right;color:#2b2a26}.sig i{display:block;font-family:"Brush Script MT","Segoe Script",cursive;font-size:24px;font-style:normal;color:#1d2f5c;transform:rotate(-3deg);margin-bottom:-4px}
+#card.memo .row{font-family:var(--type);font-size:14px}#card.memo .row small{font-family:var(--type);font-size:11.5px;color:#4c463c}
+#card.memo .item{background:#fbf8ee;border:1px solid #20262b;border-left:4px solid #b3261b;border-radius:0}
+#card.memo .item h3{border:0;margin-top:0}
+#card.memo .opt{border-radius:0;border-color:#8d8676;font-family:var(--type);font-size:13.5px}#card.memo .opt.on{border:2px solid #20262b;background:#fff7d6}
+#card.memo .acts button{border-radius:0;font-family:var(--type);font-size:12px;background:#fbf8ee}
+.tl{display:block;width:100%;margin:2px 0 10px}.tl text{font-family:var(--disp);font-size:10px;letter-spacing:.08em;fill:#4c463c;text-transform:uppercase}.tl .ax{stroke:#20262b;stroke-width:1}.tl .tk{stroke:#8d8676;stroke-width:1;stroke-dasharray:2 3}.tl .lbl{font-family:var(--type);font-size:9.5px;letter-spacing:0;text-transform:none;fill:#20262b}
+</style>

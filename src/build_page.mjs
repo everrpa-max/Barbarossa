@@ -6,13 +6,15 @@ const T=m.terr.map(t=>({n:t.name,o:t.owner,f:t.flags.concat(RIVER.includes(t.nam
 import {createRequire} from 'module'; const G=createRequire(import.meta.url)('./game.js');
 // army group boundaries: the borders shared by neighbouring territories that sit on different rail lines
 const zoneOf=n=>G.ZONE[n]||G.HOME[n]; const edges={};
-for(const t of m.terr){ if(t.owner==='X'||t.owner==='F') continue; const set=new Set(); for(const poly of t.mp) for(const r of poly) for(let i=0;i<r.length-1;i++){ const a=r[i].join(','), b=r[i+1].join(','); set.add(a<b?a+'|'+b:b+'|'+a); } edges[t.name]=set; }
+for(const t of m.terr){ if(t.owner==='X') continue; const set=new Set(); for(const poly of t.mp) for(const r of poly) for(let i=0;i<r.length-1;i++){ const a=r[i].join(','), b=r[i+1].join(','); set.add(a<b?a+'|'+b:b+'|'+a); } edges[t.name]=set; }
 const zb=[]; for(const a in edges) for(const b of m.adj[a]) if(a<b && edges[b] && zoneOf(a) && zoneOf(b) && zoneOf(a)!==zoneOf(b)) for(const e of edges[a]) if(edges[b].has(e)) zb.push('M'+e.replace('|','L'));
-const data={W:m.W,H:m.H,T,adj:m.adj,rivers:m.rivers,zb:zb.join('')};
+const b41=[]; for(const a in edges) for(const b of m.adj[a]) if(edges[b]){ const oa=m.terr.find(t=>t.name===a).owner, ob=m.terr.find(t=>t.name===b).owner; if(oa!=='S'&&ob==='S') for(const e of edges[a]) if(edges[b].has(e)) b41.push('M'+e.replace('|','L')); }
+const data={W:m.W,H:m.H,T,adj:m.adj,rivers:m.rivers,zb:zb.join(''),b41:b41.join('')};
 const html=`<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Barbarossa</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,500;0,600;0,700;1,500&family=Barlow:wght@400;600&family=Courier+Prime:wght@400;700&display=swap" rel="stylesheet">
 <meta name="claude:search" content="A turn-based strategy game of the 1941 German invasion of the Soviet Union, played as the Axis on a map from Poland to Moscow. Tap a territory, choose units, and tap a neighbour to move or attack; battles are fought with dice, and cut-off Soviet forces may surrender. Flat-colour vector board with unit counters, in the style of Axis and Allies or TripleA. Work in progress.">
 <style>
 :root{ /* layout: full-height app; header on top, map fills the middle, unit sheet docks at the bottom */
@@ -31,8 +33,8 @@ header h1{font-size:15px;margin:0;font-weight:700;white-space:nowrap;overflow:hi
 header button{font-size:13px;color:#fff;background:#3a4046;border:0;border-radius:6px;padding:7px 10px;white-space:nowrap}
 header button:disabled{opacity:.4} #go{background:var(--hi);color:#1f2326;font-weight:700}
 </style>
-<header><h1 id="date">22 Jun 1941</h1><span id="objs"></span><button id="fit" type="button">Map</button>
-<span id="phase">Move and attack</span><button id="undo" type="button" disabled>Undo</button><button id="go" type="button">End moves</button></header>
+<header><div class="hr"><h1 id="date">22 Jun 1941</h1><span id="objs"></span><button id="fit" type="button">Whole map</button></div>
+<div class="hr"><span id="phase">Move and attack</span><button id="undo" type="button" disabled>Undo</button><button id="go" type="button">End moves</button></div></header>
 <style>
 #wrap{flex:1;min-height:0;position:relative;background:var(--sea)}
 svg{width:100%;height:100%;display:block;touch-action:none;user-select:none;-webkit-user-select:none}
@@ -93,6 +95,7 @@ svg{width:100%;height:100%;display:block;touch-action:none;user-select:none;-web
 .link{border:0;background:none;color:#555;text-decoration:underline;font-size:13px;padding:6px 0}
 </style>
 <div id="modal" hidden><div id="card" role="dialog" aria-modal="true"></div></div>
+${fs.readFileSync(here+'skin.css','utf8')}
 </div>
 <script>
 window.D=${JSON.stringify(data)};

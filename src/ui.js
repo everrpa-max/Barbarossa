@@ -1,8 +1,8 @@
 // Barbarossa touch interface. Expects window.D (map data) and window.Game (rules).
 (function () {
   const G = Game, T = G.TYPES;
-  const FILL = { G: '#a3a8ac', F: '#c3ccd6', R: '#d6c392', H: '#b9c4a3', S: '#e3b3a0', X: '#ebe8e1' };
-  const CC = { G: '#3d4348', S: '#9b2c1f', R: '#8a6d1f', F: '#3f5f86', H: '#55702f', I: '#6b5b8a' };
+  const FILL = { G: '#9aa3a6', F: '#bcc8cf', R: '#d2c08c', H: '#b3bf9c', S: '#deb09b', X: '#e9e4d4' };
+  const CC = { G: '#3f4a52', S: '#a3312a', R: '#8a6d1f', F: '#3f5f86', H: '#55702f', I: '#6b5b8a' };
   const WX = { clear: 'Clear', mud: 'Mud', frost: 'Frost', winter: 'Winter' };
   const WXNOTE = { mud: 'Mud season: panzers move 1 and cannot exploit.', winter: 'Deep winter: German attacks are at −1.', frost: 'The ground has frozen: movement is back to normal.', clear: 'The weather has cleared.' };
   const KEY = 'barbarossa.save.v2';
@@ -17,6 +17,11 @@
   // ---- static map ----
   const defs = el('defs', {}), pat = el('pattern', { id: 'marsh', width: 8, height: 8, patternUnits: 'userSpaceOnUse' }, defs);
   el('path', { d: 'M0 6h5M4 2h4', stroke: '#5b7a5a', 'stroke-width': 1 }, pat);
+  const hatch = el('pattern', { id: 'sea', width: 14, height: 14, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(-8)' }, defs); el('path', { d: 'M0 4q3.5 -2 7 0t7 0M0 11q3.5 -2 7 0t7 0', fill: 'none', stroke: '#9db7c2', 'stroke-width': 0.7, opacity: 0.7 }, hatch);
+  const dots = el('pattern', { id: 'grain', width: 5, height: 5, patternUnits: 'userSpaceOnUse' }, defs); el('circle', { cx: 1, cy: 1, r: 0.45, fill: '#5d5248', opacity: 0.16 }, dots); el('circle', { cx: 3.5, cy: 3.4, r: 0.35, fill: '#fff', opacity: 0.22 }, dots);
+  el('rect', { x: -400, y: -400, width: D.W + 800, height: D.H + 800, fill: 'url(#sea)', 'pointer-events': 'none' });
+  const gC = el('g', {});
+  const land = D.T.map((t) => t.d).join(''); el('path', { d: land, class: 'coast' }, gC); el('path', { d: land, class: 'coast2' }, gC);
   const gT = el('g', {}), gM = el('g', {}), gR = el('g', {}), gL = el('g', {}), gN = el('g', {}), gU = el('g', {});
   const paths = {};
   D.T.forEach((t) => {
@@ -25,6 +30,8 @@
     if (t.f.includes('marsh')) el('path', { d: t.d, fill: 'url(#marsh)', 'pointer-events': 'none' }, gM);
     if (t.o !== 'X' && zoneOf(t.n)) el('path', { d: t.d, fill: ZC[zoneOf(t.n)], opacity: 0.3, 'pointer-events': 'none' }, gM);
   });
+  el('path', { d: land, fill: 'url(#grain)', 'pointer-events': 'none' }, gM);
+  if (D.b41) el('path', { d: D.b41, class: 'border41' }, gR);
   if (D.zb) { el('path', { d: D.zb, class: 'zb1' }, gR); el('path', { d: D.zb, class: 'zb2' }, gR); }
   for (const k in D.rivers) el('path', { d: 'M' + D.rivers[k].map((p) => p.join(',')).join('L'), fill: 'none', stroke: '#4f86b5', 'stroke-width': 2.5, opacity: 0.8, 'pointer-events': 'none' }, gR);
   D.T.forEach((t) => {
@@ -34,6 +41,22 @@
     if (zoneOf(t.n)) el('text', { x: t.xy[0], y: t.xy[1] + 22, 'text-anchor': 'middle', class: 'zl', fill: ZC[zoneOf(t.n)] }, gN).textContent = G.LINES[zoneOf(t.n)].name;
   });
 
+  { // names for seas and neutral lands, and the map's title block
+    const mid = (a, b, fx, fy) => [by[a].xy[0] + (by[b].xy[0] - by[a].xy[0]) * fx, by[a].xy[1] + (by[b].xy[1] - by[a].xy[1]) * fy];
+    const sea = (txt, p, rot) => (el('text', { x: p[0], y: p[1], 'text-anchor': 'middle', class: 'sealab', transform: 'rotate(' + (rot || 0) + ' ' + p[0] + ' ' + p[1] + ')' }, gN).textContent = txt);
+    sea('Baltic Sea', mid('Sweden', 'Riga', 0.6, 0.72), -62); sea('Black Sea', [(by.Odessa.xy[0] + by.Crimea.xy[0]) / 2 - 10, Math.max(by.Odessa.xy[1], by.Crimea.xy[1]) + 52], 0);
+    for (const [n, txt] of [['Germany', 'German Reich'], ['Slovakia', 'Slovakia'], ['Sweden', 'Sweden'], ['Bucharest', 'Romania'], ['Kuban', 'Kuban'], ['Yugoslavia', 'Yugoslavia']]) if (by[n]) el('text', { x: by[n].xy[0], y: by[n].xy[1], 'text-anchor': 'middle', class: 'neut' }, gN).textContent = txt;
+    const c = el('g', { class: 'cart', transform: 'translate(' + 14 + ',' + (D.H - 150) + ')', 'pointer-events': 'none' }, gN);
+    el('rect', { width: 214, height: 132 }, c); el('rect', { x: 4, y: 4, width: 206, height: 124, fill: 'none', 'stroke-width': 0.5 }, c);
+    el('text', { x: 107, y: 24, 'text-anchor': 'middle', class: 'c1' }, c).textContent = 'LAGE OST · 1 : 4 000 000';
+    el('text', { x: 107, y: 50, 'text-anchor': 'middle', class: 'c2' }, c).textContent = 'BARBAROSSA';
+    el('text', { x: 107, y: 64, 'text-anchor': 'middle', class: 'c1' }, c).textContent = '22 JUNE 1941';
+    el('line', { x1: 20, x2: 194, y1: 73, y2: 73, 'stroke-width': 0.6 }, c);
+    [['i', 'Infantry'], ['a', 'Armour'], ['air', 'Air']].forEach(([k, n], i) => { const g = el('g', { transform: 'translate(' + (38 + i * 68) + ',90)' }, c); el('rect', { x: -11, y: -8, width: 22, height: 16, rx: 2, fill: '#3f4a52', stroke: '#f3efe2' }, g);
+      glyph(k, el('g', { transform: 'translate(4.5,0) scale(1.25)' }, g));
+      el('text', { y: 20, 'text-anchor': 'middle', class: 'c3' }, g).textContent = n; });
+    el('path', { d: 'M20 122h60M20 119v6M50 119v6M80 119v6', fill: 'none', 'stroke-width': 1 }, c); el('text', { x: 86, y: 125, class: 'c3' }, c).textContent = '0 — 150 — 300 km';
+  }
   // ---- game state ----
   let S = load() || G.newGame(D), undo = [], sel = null, pick = {}, battle = null, wipe = false;
   function load() { try { const o = JSON.parse(localStorage.getItem(KEY) || 'null'); return o && o.ctrl && o.units && o.ctrl.Moscow ? G.migrate(o, D) : null; } catch (e) { return null; } }
@@ -41,13 +64,20 @@
   const groups = (us) => { const g = {}; for (const u of us) (g[u.type] = g[u.type] || []).push(u); return G.ORDER.filter((k) => g[k]).map((k) => [k, g[k]]); };
 
   const SUPC = { full: '#3c9a52', strained: '#f2a93b', out: '#d0281c' };
+  // silhouettes, drawn in the left half of a counter: tank in profile, aircraft from above, helmet for infantry
+  function glyph(k, g) {
+    const GLYPH = {
+      a: 'M-9.6,2.2h10.2a1.7,1.7 0 0 1 0,3.4h-10.2a1.7,1.7 0 0 1 0,-3.4zM-9,-0.6h9l0.8,2.2h-10.4zM-7.6,-4.4h4.6l0.8,1.2h3.6v1.1h-3.4v1.5h-5.6z',
+      air: 'M-4.5,-6.6l1,2.6v2.2l4.6,1.6v1.5l-4.6,-0.5v2.6l1.9,1.3v1.1l-2.9,-0.6l-2.9,0.6v-1.1l1.9,-1.3v-2.6l-4.6,0.5v-1.5l4.6,-1.6v-2.2z',
+      i: 'M-9.3,1.2c-0.2,-7.6 9.4,-7.6 9.4,-0.6l1,2.3h-4.2l-0.6,-1.4h-5.3zM-8.2,2.6h3.6l0.5,1.3h-4.1zM-7.8,4.7h3.9v0.9h-3.9z' };
+    el('path', { d: GLYPH[k === 'a' || k === 'air' ? k : 'i'], fill: '#fff' }, g); }
   function counter(x, y, type, us, cls, sup) {
     const t = T[type], g = el('g', { class: 'c ' + (cls || ''), transform: 'translate(' + x + ',' + y + ')' }, gU);
+    el('rect', { x: -10, y: -6.5, width: 22, height: 16, rx: 2, class: 'csh' }, g);
     el('rect', { x: -11, y: -8, width: 22, height: 16, rx: 2, fill: CC[t.nat], class: 'cr' }, g);
-    if (t.k === 'a') el('ellipse', { rx: 7.5, ry: 4.5, fill: 'none', stroke: '#fff', 'stroke-width': 1.2, opacity: 0.5 }, g);
-    else if (t.k === 'air') el('path', { d: 'M-7,0L7,0M0,-5L0,5', stroke: '#fff', 'stroke-width': 1.2, opacity: 0.5 }, g);
-    else el('path', { d: 'M-7,-5L7,5M-7,5L7,-5', stroke: '#fff', 'stroke-width': 1.2, opacity: 0.5 }, g);
-    el('text', { y: 4, 'text-anchor': 'middle', class: 'cn' }, g).textContent = us.length;
+    glyph(t.k, g);
+    el('line', { x1: 1.6, x2: 1.6, y1: -6, y2: 6, stroke: '#fff', 'stroke-width': 0.5, opacity: 0.35 }, g);
+    el('text', { x: 6.3, y: 4, 'text-anchor': 'middle', class: 'cn' }, g).textContent = us.length;
     if (sup) el('rect', { x: -11, y: 9, width: 22, height: 3.5, rx: 1, fill: SUPC[sup], stroke: '#fff', 'stroke-width': 0.5 }, g);
     if (us.some((u) => u.steps < t.steps)) el('circle', { cx: 9, cy: -6, r: 3, fill: '#f2c84b', stroke: '#222', 'stroke-width': 0.6 }, g);
   }
@@ -77,6 +107,7 @@
       const b = S.battles[t.n];
       if (b) { const ga = groups(b); ga.forEach(([k, list], j) => counter(x + (j - (ga.length - 1) / 2) * 24, y + 21, k, list, 'atkc')); }
     }
+    if (battle && by[battle.target]) el('circle', { cx: by[battle.target].xy[0], cy: by[battle.target].xy[1], r: 16, class: 'bring' }, gU);
     for (const n in S.cutRail || {}) if (S.ctrl[n] === 'A') el('text', { x: by[n].xy[0] + 16, y: by[n].xy[1] - 6, class: 'cutx' }, gU).textContent = '✕';
     for (const n of Object.keys(dest)) gT.appendChild(paths[n]);
     if (sel) gT.appendChild(paths[sel]);
@@ -188,11 +219,23 @@
   }
 
   // ---- battle dialog ----
-  const dice = (rolls) => rolls.map((r) => '<i class="die' + (r.hit ? ' hit' : '') + '">' + r.r + '</i>').join('') || '<small>none</small>';
+  const PIPS = { 1: [[12, 12]], 2: [[7, 7], [17, 17]], 3: [[7, 7], [12, 12], [17, 17]], 4: [[7, 7], [17, 7], [7, 17], [17, 17]], 5: [[7, 7], [17, 7], [12, 12], [7, 17], [17, 17]], 6: [[7, 6.5], [17, 6.5], [7, 12], [17, 12], [7, 17.5], [17, 17.5]] };
+  const dice = (rolls) => rolls.map((r) => '<svg class="die' + (r.hit ? ' hit' : '') + '" viewBox="0 0 24 24" role="img" aria-label="' + r.r + (r.hit ? ', hit' : '') + '"><rect x="1.5" y="1.5" width="21" height="21" rx="4"/>' + PIPS[r.r].map((p) => '<circle cx="' + p[0] + '" cy="' + p[1] + '" r="2.1"/>').join('') + '</svg>').join('') || '<small>none</small>';
   const sideList = (us, mode) => groups(us.filter((u) => u.steps > 0)).map(([k, list]) => list.length + ' ' + T[k].n.toLowerCase() + ' <small>(' + (T[k].air ? 3 : Math.max(...list.map((u) => G.val(S, u, mode))) ) + ')</small>').join(', ') || 'none left';
+  let vbHome = null, flyT = null;
+  function flyTo(target) { // glide the view to a new frame
+    cancelAnimationFrame(flyT); const from = Object.assign({}, vb), t0 = performance.now(), still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const step = (now) => { const k = still ? 1 : Math.min(1, (now - t0) / 420), e = 1 - Math.pow(1 - k, 3); for (const a of ['x', 'y', 'w', 'h']) vb[a] = from[a] + (target[a] - from[a]) * e; setVB(); if (k < 1) flyT = requestAnimationFrame(step); };
+    flyT = requestAnimationFrame(step);
+  }
+  function focusBattle(n) { // put the territory in the strip of map left visible above the battle card
+    const r = svg.getBoundingClientRect(), w = 330, h = w * r.height / r.width, [x, y] = by[n].xy;
+    flyTo({ x: x - w / 2, y: y - h * 0.2, w, h });
+  }
   function openBattle(n) {
     battle = G.startBattle(S, n, D); battle.avail = G.airInRange(S, D, n); battle.html = '';
-    $('modal').hidden = false; paintBattle();
+    if (!vbHome) vbHome = Object.assign({}, vb);
+    $('card').className = ''; $('modal').className = 'peek'; $('modal').hidden = false; focusBattle(n); draw(); paintBattle();
   }
   function paintBattle() {
     const b = battle, done = b.over;
@@ -206,7 +249,7 @@
   }
   function round() {
     const r = G.rollRound(S, battle);
-    battle.html += '<div class="rd"><b>Round ' + battle.round + '</b><div>You ' + dice(r.aR) + ' <span>' + r.aHits + ' hit' + (r.aHits === 1 ? '' : 's') + '</span></div><div>They ' + dice(r.dR) + ' <span>' + r.dHits + ' hit' + (r.dHits === 1 ? '' : 's') + '</span></div></div>';
+    battle.html = battle.html.replace(/class="rd new"/g, 'class="rd"') + '<div class="rd new"><b>Round ' + battle.round + '</b><div>You ' + dice(r.aR) + ' <span>' + r.aHits + ' hit' + (r.aHits === 1 ? '' : 's') + '</span></div><div>They ' + dice(r.dR) + ' <span>' + r.dHits + ' hit' + (r.dHits === 1 ? '' : 's') + '</span></div></div>';
   }
   $('card').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
@@ -217,13 +260,15 @@
     if (b.id === 'broll') { round(); if (battle.over) G.endBattle(S, battle); draw(); return paintBattle(); }
     if (b.id === 'ball') { let n = 0; while (!battle.over && n++ < 40) round(); G.endBattle(S, battle); draw(); return paintBattle(); }
     if (b.id === 'bret') { G.endBattle(S, battle, true); draw(); return paintBattle(); }
-    if (b.id === 'bnext') { battle = null; $('modal').hidden = true; draw(); return advance(); }
+    if (b.id === 'bnext') { battle = null; $('modal').hidden = true; $('modal').className = ''; if (!Object.keys(S.battles).length && vbHome) { flyTo(vbHome); vbHome = null; } draw(); return advance(); }
   });
   // ---- the monthly production meeting ----
   const seg = (name, cur, opts) => '<div class="prio"><span>' + name + '</span>' + opts.map(([v, n]) => '<button type="button" data-m="set" data-k="' + name + '" data-v="' + v + '" class="' + (cur === v ? 'on' : '') + '">' + n + '</button>').join('') + '</div>';
   function paintMeeting() {
     const t = S.todt, em = t.open === 'emergency', who = G.minister(S), d = (turn) => G.dateOf(turn).replace(/ \d{4}$/, '');
-    let h = '<h2>' + (em ? 'Emergency meeting with ' : 'Meeting with ') + who + '</h2><p class="hint">' + G.dateOf(S.turn) + (em ? '. Every line you change now loses a quarter of its output at the next monthly meeting. No output is added today.' : '. Monthly review of war production. Change nothing and the plan carries on.') + '</p>';
+    const sp = G.speer(S);
+    let h = '<div class="lh"><b>' + (sp ? 'Reich Ministry of Armaments and War Production' : 'Reich Ministry of Armaments and Munitions') + '</b><span>Berlin</span></div><div class="stamp">' + (em ? 'Urgent' : 'Secret') + '</div><p class="hint" style="margin:8px 0 0">Minutes · ' + G.dateOf(S.turn) + '</p>';
+    h += '<h2>' + (em ? 'Emergency meeting with ' : 'Meeting with ') + who + '</h2><p class="hint">' + G.dateOf(S.turn) + (em ? '. Every line you change now loses a quarter of its output at the next monthly meeting. No output is added today.' : '. Monthly review of war production. Change nothing and the plan carries on.') + '</p>';
     if (G.speer(S) && !t.speerNoted) h += '<div class="item"><h3>A new minister</h3><p>Fritz Todt was killed on 8 February when his aircraft crashed on leaving the Führer’s headquarters. Albert Speer has taken his place.</p><p>The rationalisation Todt began is now paying off: infantry costs 3 points, panzers 8, aircraft 6. Industry can rise by 1 every second meeting, but only if new labour is reaching the factories. Speer’s delivery dates are estimates: about one order in four slips a month.</p></div>';
     if (!em) {
       h += '<h3>Since we last met</h3><ul class="plain">';
@@ -232,7 +277,14 @@
       const p = t.pow; if (p.seen) h += '<li>Prisoners: ' + (p.policy === 'feed' ? p.held + ' piece' + (p.held === 1 ? '' : 's') + ' held (costing ' + G.powTrains(S) + ' train' + (G.powTrains(S) === 1 ? '' : 's') + ' a turn), ' + p.moving.reduce((a, m) => a + m.n, 0) + ' moving west, ' + p.labour + ' at work in German industry (+' + G.labourBonus(S) + ' Industry).' : p.held + ' held in open camps with almost no food. ' + p.dead + ' piece' + (p.dead === 1 ? '' : 's') + ' worth of prisoners have died. Soviet troops now surrender ' + Math.round((S.surr || 0.67) * 100) + '% of the time when cut off, down from 67%.') + '</li>';
       h += '</ul>';
     }
-    h += '<h3>In the pipeline</h3><ul class="plain pipe">';
+    h += '<h3>In the pipeline</h3>';
+    { const ev = t.orders.map((o) => ({ at: o.arrive, k: o.k })); for (const k of ['pz', 'inf', 'air']) if (t.builds[k] && G.eta(S, k)) ev.push({ at: G.eta(S, k), k });
+      if (ev.length) { const span = Math.max(8, ...ev.map((e) => e.at - S.turn)), W2 = 330, x = (turn) => 12 + (W2 - 24) * (turn - S.turn) / span, KC = { pz: '#3f4a52', inf: '#6f7a52', air: '#3f5f86', rep: '#8d8676', rail: '#7a4fa3', depot: '#8a5a2b', fuel: '#b98f1f' }, KN = { pz: 'Pz', inf: 'Inf', air: 'Air', rep: 'Rep', rail: 'Rail', depot: 'Dep', fuel: 'Fuel' }, at = {};
+        let g = '<svg class="tl" viewBox="0 0 ' + W2 + ' 74" role="img" aria-label="Timeline of what arrives when"><line class="ax" x1="12" x2="' + (W2 - 12) + '" y1="52" y2="52"/>';
+        for (let k = 0; k <= span; k += 2) g += '<line class="tk" x1="' + x(S.turn + k) + '" x2="' + x(S.turn + k) + '" y1="8" y2="56"/><text x="' + x(S.turn + k) + '" y="68" text-anchor="' + (k ? (k + 2 > span ? 'end' : 'middle') : 'start') + '">' + (k ? d(S.turn + k) : 'Today') + '</text>';
+        for (const e of ev.sort((a, b) => a.at - b.at)) { const n = at[e.at] = (at[e.at] || 0) + 1, cx = x(e.at), cy = 52 - n * 13 + 3; g += '<rect x="' + (cx - 13) + '" y="' + (cy - 6) + '" width="26" height="11" fill="' + (KC[e.k] || '#20262b') + '"/><text class="lbl" x="' + cx + '" y="' + (cy + 2.5) + '" text-anchor="middle" style="fill:#fff">' + (KN[e.k] || e.k) + '</text>'; }
+        h += g + '</svg>'; } }
+    h += '<ul class="plain pipe">';
     const acts = G.pipeOptions(S), btns = (ref) => acts.filter((a) => a.ref === ref).map((a) => '<button type="button" data-m="pipe" data-ref="' + a.ref + '" data-act="' + a.act + '"' + (a.ok ? '' : ' disabled') + '>' + a.label + (a.cost ? ' (' + a.cost + ' pts)' : '') + '</button>' + (a.note ? '<small> ' + a.note + '</small>' : '')).join('');
     const orders = t.orders.map((o, i) => [o, i]).sort((a, b) => a[0].arrive - b[0].arrive);
     for (const [o, i] of orders) {
@@ -254,8 +306,9 @@
     for (const id in (!em && t.agenda) || {}) { const A = G.AGENDA[id], ch = t.agenda[id];
       h += '<div class="item"><h3>On the agenda: ' + A.title + '</h3><p>' + A.text + '</p>' + A.opts.map(([v, n, note]) => '<button type="button" data-m="agenda" data-id="' + id + '" data-v="' + v + '" class="opt' + (ch === v ? ' on' : '') + '"><b>' + n + '</b><span>' + note + '</span></button>').join('') + '</div>'; }
     const open = !em && Object.keys(t.agenda || {}).filter((id) => !t.agenda[id]).length, over = -G.budgetLeft(S);
+    h += '<div class="sig"><i>' + who.split(' ').pop() + '</i>' + who + ', Reich Minister</div>';
     h += '<div class="btns"><button type="button" class="pri" data-m="close"' + (open || over > 0 ? ' disabled' : '') + '>' + (open ? 'Decide the agenda item' + (open > 1 ? 's' : '') + ' to finish' : over > 0 ? 'Over budget by ' + over + ': trim a line above' : em ? 'End the meeting' : 'Close the meeting') + '</button></div>';
-    const sc = $('card').scrollTop; $('card').innerHTML = h; $('card').scrollTop = sc; $('modal').hidden = false;
+    const sc = $('card').scrollTop; $('card').className = 'memo'; $('modal').className = ''; $('card').innerHTML = h; $('card').scrollTop = sc; $('modal').hidden = false;
   }
   function meetingClick(b) {
     const t = S.todt, m = b.dataset.m;
@@ -270,6 +323,7 @@
   function save2() { try { localStorage.setItem(KEY, G.snapshot(S)); } catch (e) {} }
   function sovietTurn() {
     const log = G.sovietPhase(S, D); draw();
+    $('card').className = ''; $('modal').className = '';
     $('card').innerHTML = '<h2>Soviet reply</h2><p class="hint">' + G.dateOf(S.turn) + '. ' + (S.turn < 9 ? 'The Red Army is under orders to stand fast.' : 'The Red Army may now give ground.') + '</p><ul class="log">' + log.map((l) => '<li class="' + l.k + '">' + l.text + '</li>').join('') + '</ul><p class="hint">Losses so far: Soviet ' + S.lost.S + ' pieces (' + S.lost.surr + ' surrendered), Axis ' + S.lost.A + '.</p>' + (G.victory(S) && !S.vicShown ? '<div class="item"><h3>Victory</h3><p>You have held Moscow, Leningrad and Rostov together through two Soviet replies. The Soviet state can no longer sustain the war west of the Urals. You may play on.</p></div>' : '') + '<div class="btns"><button type="button" id="snext" class="pri">Start turn ' + (S.turn + 1) + '</button></div>'; if (G.victory(S)) S.vicShown = true;
     $('modal').hidden = false;
   }

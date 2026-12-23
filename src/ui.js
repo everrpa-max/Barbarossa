@@ -18,11 +18,12 @@
   const defs = el('defs', {}), pat = el('pattern', { id: 'marsh', width: 8, height: 8, patternUnits: 'userSpaceOnUse' }, defs);
   el('path', { d: 'M0 6h5M4 2h4', stroke: '#5b7a5a', 'stroke-width': 1 }, pat);
   const hatch = el('pattern', { id: 'sea', width: 14, height: 14, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(-8)' }, defs); el('path', { d: 'M0 4q3.5 -2 7 0t7 0M0 11q3.5 -2 7 0t7 0', fill: 'none', stroke: '#9db7c2', 'stroke-width': 0.7, opacity: 0.7 }, hatch);
+  const fogp = el('pattern', { id: 'fogp', width: 130, height: 84, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(-9)' }, defs); for (const [cx, cy, rx, ry, o] of [[28, 20, 40, 15, 0.16], [96, 58, 46, 17, 0.15], [112, 10, 24, 9, 0.1], [12, 66, 28, 11, 0.1], [62, 40, 30, 8, 0.08]]) el('ellipse', { cx, cy, rx, ry, fill: '#0e1114', opacity: o }, fogp);
   const dots = el('pattern', { id: 'grain', width: 5, height: 5, patternUnits: 'userSpaceOnUse' }, defs); el('circle', { cx: 1, cy: 1, r: 0.45, fill: '#5d5248', opacity: 0.16 }, dots); el('circle', { cx: 3.5, cy: 3.4, r: 0.35, fill: '#fff', opacity: 0.22 }, dots);
   el('rect', { x: -400, y: -400, width: D.W + 800, height: D.H + 800, fill: 'url(#sea)', 'pointer-events': 'none' });
   const gC = el('g', {});
   const land = D.T.map((t) => t.d).join(''); el('path', { d: land, class: 'coast' }, gC); el('path', { d: land, class: 'coast2' }, gC);
-  const gT = el('g', {}), gM = el('g', {}), gR = el('g', {}), gL = el('g', {}), gN = el('g', {}), gU = el('g', {});
+  const gT = el('g', {}), gM = el('g', {}), gR = el('g', {}), gF = el('g', { 'pointer-events': 'none' }), gL = el('g', {}), gN = el('g', {}), gU = el('g', {});
   const paths = {};
   D.T.forEach((t) => {
     const p = el('path', { d: t.d, fill: FILL[t.o], 'fill-rule': 'evenodd', class: 't' + (t.o === 'X' ? ' x' : '') }, gT);
@@ -93,6 +94,7 @@
     const dest = sel ? destinations() : {}, mvPhase = S.phase === 'move1' || S.phase === 'move2';
     const prev = S.phase === 'logistics' ? G.supplyStatus(S, D, S.alloc).st : null;
     vis = G.FOG ? G.sight(S, D) : null;
+    while (gF.firstChild) gF.removeChild(gF.firstChild);
     if (vis) { if (seen.turn !== S.turn) seen = { turn: S.turn, m: {} }; for (const n in vis) if (vis[n] === 'contact') seen.m[n] = 1; for (const n in seen.m) if (S.ctrl[n] === 'S') vis[n] = 'contact'; }
     for (const t of D.T) {
       if (t.o === 'X') continue;
@@ -100,6 +102,7 @@
       p.setAttribute('fill', axis ? (t.o === 'S' ? '#b9bdc1' : FILL[t.o]) : FILL.S);
       p.setAttribute('class', 't' + (t.n === sel ? ' sel' : '') + (dest[t.n] ? (dest[t.n] === 'attack' ? ' atk' : ' nb') : '') + (us.some((u) => u.oos) ? ' oos' : ''));
       const [x, y] = t.xy, g = [];
+      if (fg) { el('path', { d: t.d, class: fg === 'recon' ? 'fog1' : 'fog2' }, gF); if (fg !== 'recon') el('path', { d: t.d, fill: 'url(#fogp)' }, gF); }
       if (fg === 'recon') { const b = G.intel(S, D, t.n), c = el('g', { class: 'rc', transform: 'translate(' + x + ',' + (y + 2) + ')' }, gU); el('rect', { x: -13, y: -7, width: 26, height: 14, rx: 2 }, c); if (b) for (let i = 0; i < b; i++) el('rect', { x: -8.5 + i * 6.5, y: -3.5, width: 4.5, height: 7, class: 'pip' }, c); else el('text', { y: 3.5, 'text-anchor': 'middle' }, c).textContent = 'clear'; }
       const free = mvPhase && axis ? new Set(G.movable(S, D, t.n).map((u) => u.id)) : null;
       for (const [k, list] of groups(us)) {

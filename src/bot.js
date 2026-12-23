@@ -9,7 +9,7 @@ const FORT = ['Moscow', 'Leningrad'];
   const T = G.TYPES, by = {}; D.T.forEach((t) => (by[t.n] = t));
   const bfs = (start) => { const d = { [start]: 0 }, q = [start]; while (q.length) { const t = q.shift(); for (const x of G.nbrs(D, t)) if (d[x] === undefined) { d[x] = d[t] + 1; q.push(x); } } return d; };
   const DIST = {}; for (const o of ['Leningrad', 'Moscow', 'Kiev', 'Kharkov', 'Rostov', 'Odessa', 'Smolensk', 'Minsk']) DIST[o] = bfs(o);
-  const PLAN = { N: ['Leningrad', 'Moscow'], C: ['Minsk', 'Smolensk', 'Moscow'], S: ['Kiev', 'Kharkov', 'Rostov', 'Moscow'] };
+  const PLAN = { N: ['Leningrad', 'Moscow'], C: ['Minsk', 'Smolensk', 'Moscow'], S: ['Kiev', 'Kharkov', 'Rostov', 'Moscow'], K: ['Rostov', 'Stalingrad', 'Moscow'] };
   const goalOf = (s, n) => { const z = G.ZONE[n] || G.HOME[n] || 'C'; return PLAN[z].find((o) => s.ctrl[o] !== 'A') || 'Moscow'; };
   const defP = (s, to) => G.enemyUnits(s, to, 'A').reduce((a, u) => a + G.val(s, u, 'd') + (by[to].f.includes('river') ? 0.4 : 0) + (by[to].f.includes('fort') ? 1 : 0), 0);
   const attP = (s, us) => us.reduce((a, u) => a + G.val(s, u, 'a'), 0);
@@ -76,7 +76,7 @@ const FORT = ['Moscow', 'Leningrad'];
       let A = 0, S = 0, pz = 0, short = 0; for (const n in s.units) for (const u of s.units[n]) { if (G.sideOf(u) === 'A') { A++; if (T[u.type].armor) pz += u.steps; if (u.strained || u.oos) short++; } else S++; }
       if (s.ctrl.Moscow === 'A' && moscow === 99) moscow = t;
       if (G.victory && G.victory(s, D) === 'axis' && won === 99) won = t;
-      rows.push({ t, A, S, pz, short, obj: G.objectives(s, D).held, fuel: s.fuel, moscow: s.ctrl.Moscow === 'A' });
+      rows.push({ t, A, S, pz, short, obj: G.objectives(s, D).held, fuel: s.fuel, dep: s.depot ? ['N', 'C', 'S'].map((k) => s.depot[k]).join('/') : '', dN: s.depot ? s.depot.N : 0, dC: s.depot ? s.depot.C : 0, dS: s.depot ? s.depot.S : 0, moscow: s.ctrl.Moscow === 'A' });
       G.newTurn(s, D);
     }
     return { rows, moscow, won };
@@ -87,5 +87,5 @@ const FORT = ['Moscow', 'Leningrad'];
   const avg = (t, k) => (res.reduce((a, r) => a + r.rows[t - 1][k], 0) / N).toFixed(1);
   console.log((process.env.LABEL || process.env.BARB || 'default rules'));
   console.log('  Moscow taken by: 31 Aug ' + pct((r) => r.moscow <= 6) + '%  |  28 Sep ' + pct((r) => r.moscow <= 8) + '%  |  23 Nov ' + pct((r) => r.moscow <= 12) + '%  |  ' + G.dateOf(TURNS) + ' ' + pct((r) => r.moscow <= TURNS) + '%' + (G.victory ? '  |  victory ' + pct((r) => r.won <= TURNS) + '%' : ''));
-  for (const t of [4, 8, 12, TURNS]) console.log('  ' + G.dateOf(t).padEnd(12) + 'objectives ' + avg(t, 'obj') + '  Axis pieces ' + avg(t, 'A') + '  Soviet ' + avg(t, 'S') + '  panzer strength ' + avg(t, 'pz') + '  short of supply ' + avg(t, 'short') + '  fuel ' + avg(t, 'fuel') + '  Moscow held now ' + Math.round(res.filter((r) => r.rows[t - 1].moscow).length / N * 100) + '%');
+  for (const t of [2, 4, 6, 8, 10, 12, 16, TURNS]) console.log('  ' + G.dateOf(t).padEnd(12) + 'objectives ' + avg(t, 'obj') + '  Axis pieces ' + avg(t, 'A') + '  Soviet ' + avg(t, 'S') + '  panzer strength ' + avg(t, 'pz') + '  short of supply ' + avg(t, 'short') + '  fuel ' + avg(t, 'fuel') + '  depots N/C/S ' + avg(t, 'dN') + '/' + avg(t, 'dC') + '/' + avg(t, 'dS') + '  Moscow held now ' + Math.round(res.filter((r) => r.rows[t - 1].moscow).length / N * 100) + '%');
 })();

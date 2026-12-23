@@ -159,6 +159,8 @@ header button{font-family:var(--disp);font-size:15px;font-weight:600;letter-spac
 #card.memo .opt{border-radius:0;border-color:#8d8676;font-family:var(--type);font-size:13.5px}#card.memo .opt.on{border:2px solid #20262b;background:#fff7d6}
 #card.memo .acts button{border-radius:0;font-family:var(--type);font-size:12px;background:#fbf8ee}
 .tl{display:block;width:100%;margin:2px 0 10px}.tl text{font-family:var(--disp);font-size:10px;letter-spacing:.08em;fill:#4c463c;text-transform:uppercase}.tl .ax{stroke:#20262b;stroke-width:1}.tl .tk{stroke:#8d8676;stroke-width:1;stroke-dasharray:2 3}.tl .lbl{font-family:var(--type);font-size:9.5px;letter-spacing:0;text-transform:none;fill:#20262b}
+.rc rect{fill:#f6f2e6;fill-opacity:.85;stroke:var(--sov);stroke-width:1;stroke-dasharray:3 2}.rc .pip{fill:var(--sov);stroke:none;stroke-dasharray:none;fill-opacity:1}.rc text{font-family:var(--disp);font-size:8px;letter-spacing:.06em;fill:#5d5248;text-transform:uppercase}g.rc{pointer-events:none}
+.hv{font-family:var(--disp);font-size:14px;letter-spacing:.03em;color:#a3312a;margin-top:4px}
 </style>
 
 </div>
@@ -177,10 +179,11 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
     H_mob: { n: 'Hungarian mobile', a: 2, d: 2, m: 2, steps: 1, side: 'A', nat: 'H', k: 'a', armor: 1 },
     S_rifle: { n: 'Rifle', a: 1, d: 2, m: 1, steps: 1, side: 'S', nat: 'S', k: 'i' },
     S_mech: { n: 'Mechanized', a: 2, d: 2, m: 2, steps: 1, side: 'S', nat: 'S', k: 'a', armor: 1 },
+    S_hvy: { n: 'Heavy tanks', a: 2, d: 3, m: 2, steps: 1, side: 'S', nat: 'S', k: 'a', armor: 1 }, // display only: a mechanized piece with u.hvy, once identified
     S_fe: { n: 'Far East rifle', a: 2, d: 3, m: 1, steps: 2, side: 'S', nat: 'S', k: 'i', elite: 1 },
     I_inf: { n: 'Italian infantry', a: 1, d: 2, m: 1, steps: 1, side: 'A', nat: 'I', k: 'i' },
   };
-  const ORDER = ['G_pz', 'G_inf', 'G_air', 'F_inf', 'R_inf', 'I_inf', 'H_mob', 'S_mech', 'S_fe', 'S_rifle'];
+  const ORDER = ['G_pz', 'G_inf', 'G_air', 'F_inf', 'R_inf', 'I_inf', 'H_mob', 'S_hvy', 'S_mech', 'S_fe', 'S_rifle'];
   const SETUP_MAP = { i: 'G_inf', a: 'G_pz', r: 'R_inf', f: 'F_inf', h: 'H_mob', air: 'G_air' };
   const LATE = ['Iasi', 'Galati', 'Hungary', 'Helsinki', 'Finnish Karelia', 'Kajaani']; // fronts that open on turn 2
   const FIN_OK = ['Helsinki', 'Finnish Karelia', 'Kajaani', 'Vyborg', 'Petrozavodsk', 'Medvezhyegorsk'];
@@ -189,7 +192,7 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
   const tn = (k, d) => (TUNE[k] === undefined ? d : TUNE[k]);
   const FUEL_START = tn('FUEL_START', 60), FUEL_IN = tn('FUEL_IN', 14), FUEL_CAP = tn('FUEL_CAP', 80), WEAR_MAX = tn('WEAR_MAX', 10), WEAR_REST = 3, FORAGE_TURNS = 2;
   const REACH = tn('REACH', 2), CONV = tn('CONV', 1), LUNGE = tn('LUNGE', 0), OOS_NOATT = tn('OOS_NOATT', 1);
-  const FORT_HOLD = tn('FORT_HOLD', 1);
+  const FORT_HOLD = tn('FORT_HOLD', 1), FOG = tn('FOG', 1), HEAVY = tn('HEAVY', 1), RECON_R = tn('RECON_R', 3), FHO0 = tn('FHO0', 0.58);
   const FORT = tn('FORT', 1), DEPTH = tn('DEPTH', 1), FLANK = tn('FLANK', 1), RETREAT_FROM = tn('RETREAT_FROM', 4), SOV_LATE = tn('SOV_LATE', 4), SOV_SKILL = tn('SOV_SKILL', 1), MILITIA = tn('MILITIA', 4), PARTISANS = tn('PARTISANS', 1), WINTER_RAIL = tn('WINTER_RAIL', 0.7), ESCALATE = tn('ESCALATE', 1), LEASH = tn('LEASH', 1), SCREEN = tn('SCREEN', 1), FRONT = tn('FRONT', 0), FORT_KEEP = tn('FORT_KEEP', 5), SOV_DEF_FROM = tn('SOV_DEF_FROM', 99), STOCK_CAP = tn('STOCK_CAP', 12), STOCK_RATE = tn('STOCK_RATE', 4), MUD_ATT = tn('MUD_ATT', 0);
   // rail lines: every line draws on the one German pool of trains. Minor allies supply themselves only on their own soil
   const TRAINS = tn('TRAINS', 34), LINE_BASE = tn('LINE_BASE', 22), LINE_DROP = tn('LINE_DROP', 3), LINE_MIN = 4;
@@ -230,12 +233,14 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
         for (let i = 0; i < t.u[k]; i++) s.units[t.n].push(mkUnit(s, type, LATE.includes(t.n)));
       }
     }
-    initTodt(s);
+    initTodt(s); initFog(s);
     return s;
   }
   function mkUnit(s, type, frozen) {
     const T = TYPES[type];
-    return { id: s.uid++, type, steps: T.steps, mp: T.m, frozen: !!frozen };
+    const u = { id: s.uid++, type, steps: T.steps, mp: T.m, frozen: !!frozen };
+    if (HEAVY && type === 'S_mech' && rng() < (s.turn < 9 ? 0.15 : s.turn < 15 ? 0.4 : 0.6)) u.hvy = true; // T-34 and KV: few in June, most of the tank park by 1942
+    return u;
   }
   const info = (D) => { if (!D._by) { D._by = {}; D.T.forEach((t) => (D._by[t.n] = t)); } return D._by; };
   const terr = (D, n) => info(D)[n];
@@ -248,6 +253,7 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
     const T = TYPES[u.type];
     let v = T[mode];
     if (!T.air && u.steps < T.steps) v -= 1;
+    if (u.hvy && mode === 'd') v += 1;
     if (u.oos) v -= 1;
     else if (u.strained && mode === 'a') v -= 1; // beyond comfortable reach of the railhead
     if (T.side === 'S' && s.turn === 1) v -= 1; // surprise
@@ -311,7 +317,7 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
     const out = [];
     for (const n in s.units) {
       if (s.ctrl[n] !== 'A' || dist(D, n, target, 2) > 2) continue;
-      for (const u of s.units[n]) if (TYPES[u.type].air && !u.used && !u.rebased && !u.frozen && !u.oos) out.push({ u, base: n });
+      for (const u of s.units[n]) if (TYPES[u.type].air && !u.used && !u.recon && !u.rebased && !u.frozen && !u.oos) out.push({ u, base: n });
     }
     return out;
   }
@@ -335,6 +341,7 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
     const aR = roll(b.att.concat(b.air.map((x) => x.u)), 'a'), dR = roll(b.def, 'd');
     const aHits = aR.filter((x) => x.hit).length, dHits = dR.filter((x) => x.hit).length;
     const dLost = applyHits(b.def, aHits), aLost = applyHits(b.att, dHits);
+    const found = b.def.concat(b.att).filter((u) => u.hvy && !u.known); found.forEach((u) => (u.known = true)); if (found.length && b.attSide !== 'S') { b.heavy = found.length; if (!s.kvSeen) { s.kvSeen = s.turn; b.heavyFirst = true; } }
     if (!ground(b.def).length || !ground(b.att).length) { b.over = true; b.result = ground(b.att).length ? 'won' : 'lost'; }
     return { aR, dR, aHits, dHits, aLost, dLost };
   }
@@ -575,7 +582,7 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
     if (!cand.length) cand = Object.keys(s.ctrl).filter((n) => s.ctrl[n] === 'S' && sup.has(n));
     if (!cand.length) { // every source has fallen: the new armies form beyond the map and come back for the eastern edge
       if (!DEPTH) return; s.reserve = s.reserve || []; for (const type of arr) { const u = mkUnit(s, type); u.acted = true; s.reserve.push(u); }
-      log.push({ k: 'sov', text: arr.length + ' new Soviet pieces are forming beyond the Volga.' }); return;
+      log.push({ k: 'sov', text: arr.length + ' new Soviet pieces are forming beyond the Volga.', fog: true }); return;
     }
     const objs = Object.keys(OBJ_W).map((o) => [OBJ_W[o] * (s.ctrl[o] === 'S' ? 1 : 0.6), bfs(D, o)]); // lost cities still pull armies toward them
     for (const t of D.T) if (t.f.includes('fort') && s.ctrl[t.n] === 'S' && sup.has(t.n) && fd[t.n] <= 3 && !cand.includes(t.n)) cand.push(t.n);
@@ -591,7 +598,7 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
       const u = mkUnit(s, type); u.acted = true; s.units[best].push(u); placed[best] = (placed[best] || 0) + 1;
     }
     const where = Object.keys(placed).sort((a, b) => placed[b] - placed[a]);
-    log.push({ k: 'sov', text: arr.length + ' new Soviet pieces mobilized: ' + where.slice(0, 4).map((n) => placed[n] + ' at ' + n).join(', ') + (where.length > 4 ? ' and elsewhere' : '') + '.' });
+    log.push({ k: 'sov', text: arr.length + ' new Soviet pieces mobilized: ' + where.slice(0, 4).map((n) => placed[n] + ' at ' + n).join(', ') + (where.length > 4 ? ' and elsewhere' : '') + '.', fog: true });
   }
   const FOREST = ['Pinsk Marshes', 'Minsk', 'Bobruisk', 'Baranovichi', 'Polotsk', 'Vitebsk', 'Mogilev', 'Gomel', 'Roslavl', 'Bryansk', 'Velikiye Luki', 'Demyansk', 'Novgorod', 'Luga'];
   // partisans cut the rail in captured territory left without a garrison; light in 1941, heavier from 1942 and under a brutal occupation
@@ -611,7 +618,7 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
   function sovietReserve(s, D, log) {
     if (!DEPTH || !s.reserve || !s.reserve.length) return;
     const open = EDGE.filter((n) => s.ctrl[n] === 'S');
-    if (open.length) { s.reserve.forEach((u, i) => s.units[open[i % open.length]].push(u)); log.push({ k: 'sov', text: s.reserve.length + ' Soviet pieces return from beyond the Volga at ' + open.slice(0, 3).join(', ') + '.' }); s.reserve = []; return; }
+    if (open.length) { s.reserve.forEach((u, i) => s.units[open[i % open.length]].push(u)); log.push({ k: 'sov', text: s.reserve.length + ' Soviet pieces return from beyond the Volga at ' + open.slice(0, 3).join(', ') + '.', fog: true }); s.reserve = []; return; }
     const target = EDGE.slice().sort((a, b) => ground(s.units[a]).reduce((x, u) => x + val(s, u, 'd'), 0) - ground(s.units[b]).reduce((x, u) => x + val(s, u, 'd'), 0))[0];
     const att = s.reserve.slice(), defs = ground(s.units[target]);
     if (att.reduce((a, u) => a + val(s, u, 'a'), 0) < defs.reduce((a, u) => a + val(s, u, 'd'), 0)) return; // keep massing
@@ -628,7 +635,7 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
     if (!MILITIA) return; const fd = frontDist(s, D); s.militia = s.militia || {};
     for (const t of D.T) { if (!t.f.includes('fort') || s.ctrl[t.n] !== 'S' || fd[t.n] > 2) continue; const had = s.militia[t.n] || 0; if (had >= MILITIA) continue;
       const n = had === 0 ? 2 : 1; for (let i = 0; i < n; i++) { const u = mkUnit(s, 'S_rifle'); u.acted = true; s.units[t.n].push(u); } s.militia[t.n] = had + n;
-      log.push({ k: 'sov', text: t.n + ' raises ' + n + ' piece' + (n > 1 ? 's' : '') + ' of workers\u2019 militia.' }); }
+      log.push({ k: 'sov', text: t.n + ' raises ' + n + ' piece' + (n > 1 ? 's' : '') + ' of workers\u2019 militia.', fog: true }); }
   }
   function sovietAttacks(s, D, log) {
     const w = weather(s.turn), winter = w === 'winter', thr = s.turn <= 3 || winter ? 1.0 : 1.6;
@@ -715,7 +722,7 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
         s.units[M].splice(s.units[M].indexOf(u), 1); s.units[at].push(u); u.acted = true; movedN++; if (at === N) need--;
       }
     }
-    if (movedN) log.push({ k: 'sov', text: movedN + ' Soviet pieces move up toward the front.' });
+    if (movedN) log.push({ k: 'sov', text: movedN + ' Soviet pieces move up toward the front.', fog: true });
   }
   function newTurn(s, D) {
     s.turn++; s.phase = 'move1'; s.battles = {};
@@ -729,7 +736,7 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
         if (!u.moved && !u.oos && !u.strained) u.wear = Math.max(0, (u.wear || 0) - WEAR_REST);
         if ((u.wear || 0) >= WEAR_MAX) { u.wear -= WEAR_MAX; if (u.steps > 1) { u.steps--; log.worn++; } }
       }
-      u.wasActive = !!u.active; u.mp = T.m; delete u.active; delete u.moved; delete u.exploit; delete u.used; delete u.rebased; delete u.frozen;
+      u.wasActive = !!u.active; u.mp = T.m; delete u.active; delete u.moved; delete u.exploit; delete u.used; delete u.recon; delete u.rebased; delete u.frozen;
     }
     const report = { weather: weather(s.turn), changed: weather(s.turn) !== weather(s.turn - 1), arrivals: [], fuel: s.fuel, worn: log.worn, converted };
     for (const [type, n, where] of AX_REINF[s.turn] || []) {
@@ -742,7 +749,35 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
     s.alloc = defaultAlloc(s, linePlan(s, D)); s.phase = 'logistics';
     return report;
   }
+  // ---- fog of war: the front is seen, the depth is not ----
+  const hash = (str) => { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0) / 4294967296; };
+  const sovTotal = (s) => Object.keys(s.units).reduce((a, n) => a + s.units[n].filter((u) => sideOf(u) === 'S' && u.steps > 0).length, 0) + (s.reserve ? s.reserve.length : 0);
+  function initFog(s) { s.fogSeed = Math.floor(Math.random() * 1e9); const t = sovTotal(s); s.fho = { est: Math.round(FHO0 * t), prev: null, truth: t, at: s.turn }; }
+  const reconOK = (s) => weather(s.turn) === 'clear';
+  // contact: Soviet ground next to your ground troops. recon: within reach of an aircraft flying reconnaissance, in clear weather
+  function sight(s, D) {
+    const v = {};
+    for (const n in s.units) { if (s.ctrl[n] !== 'A' || !ground(s.units[n]).some((u) => sideOf(u) === 'A')) continue; for (const x of nbrs(D, n)) if (s.ctrl[x] === 'S') v[x] = 'contact'; }
+    if (reconOK(s)) for (const n in s.units) { if (s.ctrl[n] !== 'A' || !s.units[n].some((u) => u.recon)) continue; for (const x in s.ctrl) if (s.ctrl[x] === 'S' && !v[x] && dist(D, n, x, RECON_R) <= RECON_R) v[x] = 'recon'; }
+    return v;
+  }
+  // what the observers report: 0 nothing seen, 1 weak, 2 moderate, 3 strong. One report in four is off by a band; empty ground is never misread
+  function intel(s, D, n) {
+    const c = ground(s.units[n]).length; if (!c) return 0;
+    let b = c <= 2 ? 1 : c <= 5 ? 2 : 3; const r = hash(s.fogSeed + '|' + s.turn + '|' + n);
+    if (r < 0.125) b = Math.max(1, b - 1); else if (r < 0.25) b = Math.min(3, b + 1);
+    return b;
+  }
+  const reconAt = (s, n) => { const air = s.units[n].filter((u) => TYPES[u.type].air && !u.frozen && !u.oos && !u.rebased); return { n: air.filter((u) => u.recon).length, max: air.length }; };
+  function setRecon(s, n, d) { // committed with the logistics plan: an aircraft watching the roads supports no battle this turn
+    if (s.phase !== 'logistics' || s.ctrl[n] !== 'A') return;
+    const air = s.units[n].filter((u) => TYPES[u.type].air && !u.frozen && !u.oos && !u.rebased);
+    if (d > 0) { const u = air.find((x) => !x.recon); if (u) u.recon = true; } else { const u = air.find((x) => x.recon); if (u) delete u.recon; }
+  }
+  // Foreign Armies East revises its count of the Red Army at each monthly meeting, from what was true a month before, and still short of it
+  function fhoRevise(s) { const f = Math.min(0.9, 0.6 + 0.03 * (s.turn / 2)), t = sovTotal(s); s.fho = { est: Math.round(f * s.fho.truth), prev: s.fho.est, truth: t, at: s.turn }; }
   function migrate(s, D) {
+    if (!s.fho) initFog(s);
     if (!s.rail) { s.rail = {}; s.fuel = FUEL_START; }
     if (!s.cap) s.cap = {}; if (!s.loot) { s.loot = {}; for (const n in s.cap) s.loot[n] = s.cap[n]; for (const t of D.T) if (t.o === 'S' && s.ctrl[t.n] === 'A' && s.loot[t.n] === undefined) s.loot[t.n] = 0; }
     if (s.pool === undefined) { s.pool = TRAINS; s.prio = null; s.alloc = null; }
@@ -889,6 +924,7 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
   }
   // every turn: deliveries, repairs, prisoners
   function todtTurn(s, D, report) {
+    if (s.fho && s.turn % 2 === 0 && s.fho.at !== s.turn) fhoRevise(s);
     const t = s.todt; if (!t) return;
     const got = s.lost.surr - t.pow.seen; t.pow.seen = s.lost.surr; t.pow.held += got;
     if (t.pow.policy === 'feed') {
@@ -917,7 +953,7 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
     if (fixed) { report.arrivals.push(fixed + ' damaged piece' + (fixed > 1 ? 's' : '') + ' repaired'); t.repaired += fixed; }
     t.fx = t.fx.filter((f) => f.until >= s.turn);
   }
-  const api = { TYPES, ORDER, FIN_OK, newGame, nbrs, sideOf, ground, enemyUnits, val, blocked, movable, move, snapshot, restore, airInRange, startBattle, rollRound, endBattle, nextPhase, supplied, pockets, sovietPhase, newTurn, dateOf, objectives, victory, partisanChance, weather, frontDist, supplyInfo, migrate, forecast, lootState, lootLeft, linePlan, defaultAlloc, supplyStatus, setAlloc, setPriority, signOff, LINES, ZONE, HOME, STOCK_CAP, STOCK_RATE, PROD, PLINES, HIST, AGENDA, minister, speer, costOf, industry, labourBonus, budgetLeft, poolNow, fuelIncome, meetingDue, eta, openMeeting, todtAlloc, pipeOptions, pipeAction, agendaChoose, closeMeeting, powTrains, MAN, fuelCost, FUEL_IN, WEAR_MAX, setRng: (f) => (rng = f) };
+  const api = { FOG, sight, intel, reconAt, setRecon, reconOK, RECON_R, sovTotal, TYPES, ORDER, FIN_OK, newGame, nbrs, sideOf, ground, enemyUnits, val, blocked, movable, move, snapshot, restore, airInRange, startBattle, rollRound, endBattle, nextPhase, supplied, pockets, sovietPhase, newTurn, dateOf, objectives, victory, partisanChance, weather, frontDist, supplyInfo, migrate, forecast, lootState, lootLeft, linePlan, defaultAlloc, supplyStatus, setAlloc, setPriority, signOff, LINES, ZONE, HOME, STOCK_CAP, STOCK_RATE, PROD, PLINES, HIST, AGENDA, minister, speer, costOf, industry, labourBonus, budgetLeft, poolNow, fuelIncome, meetingDue, eta, openMeeting, todtAlloc, pipeOptions, pipeAction, agendaChoose, closeMeeting, powTrains, MAN, fuelCost, FUEL_IN, WEAR_MAX, setRng: (f) => (rng = f) };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Game = api;
 })(typeof window !== 'undefined' ? window : globalThis);
 
@@ -986,7 +1022,7 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
   let S = load() || G.newGame(D), undo = [], sel = null, pick = {}, battle = null, wipe = false;
   function load() { try { const o = JSON.parse(localStorage.getItem(KEY) || 'null'); return o && o.ctrl && o.units && o.ctrl.Moscow ? G.migrate(o, D) : null; } catch (e) { return null; } }
   function save() { if (battle || S.phase === 'soviet') return; try { localStorage.setItem(KEY, G.snapshot(S)); } catch (e) {} }
-  const groups = (us) => { const g = {}; for (const u of us) (g[u.type] = g[u.type] || []).push(u); return G.ORDER.filter((k) => g[k]).map((k) => [k, g[k]]); };
+  const groups = (us) => { const g = {}; for (const u of us) { const k = u.hvy && u.known ? 'S_hvy' : u.type; (g[k] = g[k] || []).push(u); } return G.ORDER.filter((k) => g[k]).map((k) => [k, g[k]]); };
 
   const SUPC = { full: '#3c9a52', strained: '#f2a93b', out: '#d0281c' };
   // silhouettes, drawn in the left half of a counter: tank in profile, aircraft from above, helmet for infantry
@@ -996,6 +1032,9 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
       air: 'M-4.5,-6.6l1,2.6v2.2l4.6,1.6v1.5l-4.6,-0.5v2.6l1.9,1.3v1.1l-2.9,-0.6l-2.9,0.6v-1.1l1.9,-1.3v-2.6l-4.6,0.5v-1.5l4.6,-1.6v-2.2z',
       i: 'M-9.3,1.2c-0.2,-7.6 9.4,-7.6 9.4,-0.6l1,2.3h-4.2l-0.6,-1.4h-5.3zM-8.2,2.6h3.6l0.5,1.3h-4.1zM-7.8,4.7h3.9v0.9h-3.9z' };
     el('path', { d: GLYPH[k === 'a' || k === 'air' ? k : 'i'], fill: '#fff' }, g); }
+  let vis = null, seen = { turn: 0, m: {} };
+  const fogged = (n) => (vis && S.ctrl[n] === 'S' && vis[n] !== 'contact' ? vis[n] || 'none' : null);
+  const BAND = ['no troops seen', 'a weak force', 'a moderate force', 'a strong force'];
   function counter(x, y, type, us, cls, sup) {
     const t = T[type], g = el('g', { class: 'c ' + (cls || ''), transform: 'translate(' + x + ',' + y + ')' }, gU);
     el('rect', { x: -10, y: -6.5, width: 22, height: 16, rx: 2, class: 'csh' }, g);
@@ -1013,12 +1052,15 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
     for (const a of sup.net) { if (by[a].o !== 'S') continue; for (const b of G.nbrs(D, a)) { if (!sup.net.has(b) || seenE[b + '|' + a]) continue; seenE[a + '|' + b] = 1; const A = by[a].xy, B = by[b].xy; el('path', { d: 'M' + A + 'L' + B, class: 'rl1', stroke: ZC[zoneOf(a)] || '#1f2326' }, gL); el('path', { d: 'M' + A + 'L' + B, class: 'rl2' }, gL); } }
     const dest = sel ? destinations() : {}, mvPhase = S.phase === 'move1' || S.phase === 'move2';
     const prev = S.phase === 'logistics' ? G.supplyStatus(S, D, S.alloc).st : null;
+    vis = G.FOG ? G.sight(S, D) : null;
+    if (vis) { if (seen.turn !== S.turn) seen = { turn: S.turn, m: {} }; for (const n in vis) if (vis[n] === 'contact') seen.m[n] = 1; for (const n in seen.m) if (S.ctrl[n] === 'S') vis[n] = 'contact'; }
     for (const t of D.T) {
       if (t.o === 'X') continue;
-      const p = paths[t.n], axis = S.ctrl[t.n] === 'A', us = S.units[t.n];
+      const p = paths[t.n], axis = S.ctrl[t.n] === 'A', fg = fogged(t.n), us = fg ? [] : S.units[t.n];
       p.setAttribute('fill', axis ? (t.o === 'S' ? '#b9bdc1' : FILL[t.o]) : FILL.S);
       p.setAttribute('class', 't' + (t.n === sel ? ' sel' : '') + (dest[t.n] ? (dest[t.n] === 'attack' ? ' atk' : ' nb') : '') + (us.some((u) => u.oos) ? ' oos' : ''));
       const [x, y] = t.xy, g = [];
+      if (fg === 'recon') { const b = G.intel(S, D, t.n), c = el('g', { class: 'rc', transform: 'translate(' + x + ',' + (y + 2) + ')' }, gU); el('rect', { x: -13, y: -7, width: 26, height: 14, rx: 2 }, c); if (b) for (let i = 0; i < b; i++) el('rect', { x: -8.5 + i * 6.5, y: -3.5, width: 4.5, height: 7, class: 'pip' }, c); else el('text', { y: 3.5, 'text-anchor': 'middle' }, c).textContent = 'clear'; }
       const free = mvPhase && axis ? new Set(G.movable(S, D, t.n).map((u) => u.id)) : null;
       for (const [k, list] of groups(us)) {
         if (!free || T[k].side !== 'A') { g.push([k, list, '']); continue; }
@@ -1082,6 +1124,12 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
     h += '</div>';
     { const p = S.todt && S.todt.pow; if (p && (p.seen || p.held)) { const feed = p.policy === 'feed', cost = Math.ceil(p.held / 4), west = p.moving.reduce((a, m) => a + m.n, 0);
       h += '<div class="item"><h3>Prisoners of war: ' + p.held + ' piece' + (p.held === 1 ? '' : 's') + ' held</h3><p>' + (feed ? 'You are feeding them and moving them west. That takes <b>' + cost + ' train' + (cost === 1 ? '' : 's') + '</b> out of your pool this turn. ' + west + ' on the way, ' + p.labour + ' at work in German industry (+' + G.labourBonus(S) + ' Industry).' : 'They are in open camps with almost no food, at no cost in trains. ' + p.dead + ' piece' + (p.dead === 1 ? '' : 's') + ' worth have died. Soviet troops now surrender ' + Math.round((S.surr || 0.67) * 100) + '% of the time when cut off.') + '</p><div class="prio"><button type="button" data-pow="feed" class="' + (feed ? 'on' : '') + '">Feed, move west</button><button type="button" data-pow="neglect" class="' + (feed ? '' : 'on') + '">Leave in camps</button></div><p class="hint">Feeding costs 1 train a turn for every 4 pieces held. Two pieces a turn go west and reach the factories about 2 months later: +1 Industry for every 5, up to +3. Left in the camps, half of those held die each turn and the surrender rate falls 3 points a turn, down to 35%.</p></div>'; } }
+    if (G.FOG && S.fho) { const f = S.fho, fields = Object.keys(S.units).filter((n) => S.ctrl[n] === 'A' && G.reconAt(S, n).max), ok = G.reconOK(S);
+      let idn = 0; const v = G.sight(S, D); for (const n in v) if (v[n] === 'contact') idn += G.ground(S.units[n]).length;
+      h += '<div class="item"><h3>Intelligence</h3><p>Foreign Armies East puts the Red Army at about <b>' + Math.max(f.est, idn) + ' pieces</b>' + (f.prev !== null && f.prev !== f.est ? ', revised from ' + f.prev : '') + '. ' + idn + ' identified in contact with your troops.</p>';
+      if (!ok) h += '<p>No reconnaissance flights: the weather has grounded them.</p>';
+      else if (fields.length) { h += '<p>Aircraft flying reconnaissance see ' + G.RECON_R + ' territories deep but support no battle this turn.</p><div class="rows">'; for (const n of fields) { const r = G.reconAt(S, n); h += '<div class="row ln"><span class="nm">' + n + ' <small>' + r.max + ' aircraft</small></span><button type="button" class="st" data-recon="' + n + '" data-d="-1" aria-label="Fewer on reconnaissance from ' + n + '">−</button><b class="q">' + r.n + '</b><button type="button" class="st" data-recon="' + n + '" data-d="1" aria-label="More on reconnaissance from ' + n + '">+</button></div>'; } h += '</div>'; }
+      h += '</div>'; }
     h += '<div class="prio"><span>Priority</span>' + [['', 'Even'], ['N', 'North'], ['C', 'Centre'], ['S', 'South']].map(([k, n]) => '<button type="button" data-prio="' + k + '" class="' + ((S.prio || '') === k ? 'on' : '') + '">' + n + '</button>').join('') + '</div>';
     h += '<p class="hint">Bars under your counters show the result: <b class="k f">green</b> supplied, <b class="k s">amber</b> strained, <b class="k o">red</b> out of supply. Heavy dashed lines are the army group boundaries, and each territory is tinted and labelled with the line that feeds it: where a piece stands decides which line supplies it. Trains a line cannot use are banked at its railhead, ' + G.STOCK_RATE + ' a turn at most and up to ' + G.STOCK_CAP + ', and spent automatically when the line falls short: a quiet turn builds up the next offensive. A line carries less the deeper its railhead, and a third of all trains are lost in deep winter. A piece short of supply two turns running falls out of supply and cannot attack. Supply only matters beyond the 1941 Soviet border: any piece on Axis home soil is supplied. Romanian, Hungarian and Italian troops count like German ones, on the South line. Finnish troops supply themselves. Tap a territory for detail.</p><button type="button" class="next" id="signoff">Sign off plan and move</button>' + (S.todt && S.todt.last !== S.turn && S.todt.emTurn !== S.turn ? '<button type="button" class="link" id="emerg">Call an emergency meeting with ' + G.minister(S) + '</button>' : '');
     return h;
@@ -1092,7 +1140,8 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
     if (!sel && S.phase === 'logistics') { box.innerHTML = report(); return; }
     if (!sel) { box.innerHTML = '<h2>Turn ' + S.turn + '</h2><p>Tap one of your territories, choose units, then tap a highlighted neighbour. Yellow is a move, red is an attack. Bright counters can still move; faded ones are done.</p><p class="hint">A bar under a counter means supply trouble: <b class="k s">amber</b> strained (attack −1, no exploitation), <b class="k o">red</b> out of supply. Supply follows your pieces as they move: a panzer that outruns it stops and fights weaker at once. When you pick units, a dot on each target shows the supply you would have there. A red ✕ is a rail line cut by partisans; a piece left in a captured territory prevents that. Diamonds mark plunder: <b class="k f">green</b> untouched, numbered while your infantry live off it, <b class="k g">grey</b> picked clean. Fuel ' + S.fuel + ' (+' + G.fuelIncome(S) + ' a turn).</p>' + nextBtn() + '<button type="button" class="link" id="newgame">' + (wipe ? 'Tap again to erase this game and restart' : 'Start a new game') + '</button>'; return; }
     wipe = false;
-    const t = by[sel], us = S.units[sel], mv = S.phase === 'move1' || S.phase === 'move2', own = S.ctrl[sel] === 'A', sup0 = G.supplyInfo(S, D);
+    const fgS = fogged(sel);
+    const t = by[sel], us = fgS ? [] : S.units[sel], mv = S.phase === 'move1' || S.phase === 'move2', own = S.ctrl[sel] === 'A', sup0 = G.supplyInfo(S, D);
     const tags = [own ? (t.o === 'S' ? 'Captured' : OWN[t.o]) : 'Soviet Union'];
     if (t.f.includes('obj')) tags.push('objective'); if (t.f.includes('src')) tags.push('supply source'); if (t.f.includes('marsh')) tags.push('marsh, no armor'); if (t.f.includes('river')) tags.push('river line: defenders +1 in round 1'); if (t.f.includes('fort')) { const sg = (S.siege || {})[sel] || 0; tags.push('fortress city: Soviet defenders +1 every round, raises militia' + (sel === 'Leningrad' ? ', supplied across Lake Ladoga so it cannot be starved' : sg >= 3 ? '. <b class="k o">Encircled ' + sg + ' turns: bonus lost, garrison starving</b>' : sg === 2 ? '. <b class="k o">Encircled 2 turns: defence bonus lost</b>, starves next turn' : sg === 1 ? '. Encircled 1 turn: bonus is lost after 2, the garrison starves after 3' : '. Take every neighbouring territory and it loses the bonus after 2 turns and starves after 3')); }
     if (S.cutRail && S.cutRail[sel] && own) tags.push('<b class="k o">rail cut by partisans this turn</b>'); else if (own && G.partisanChance(S, D, sel) > 0) tags.push('no garrison: ' + Math.round(G.partisanChance(S, D, sel) * 100) + '% partisan risk a turn');
@@ -1108,7 +1157,7 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
       const stuck = us.length - can.reduce((a, c) => a + c[1].length, 0);
       h += '<p class="hint">Tap a highlighted territory to send them.' + (stuck ? ' ' + stuck + ' other piece' + (stuck > 1 ? 's' : '') + ' here cannot move now.' : '') + '</p>';
     } else {
-      h += '<div class="units">' + (us.length ? unitLine(S, us) : '<span>No units here</span>') + '</div>';
+      h += '<div class="units">' + (fgS === 'recon' ? '<span>Air reconnaissance reports ' + BAND[G.intel(S, D, sel)] + '.</span>' : fgS ? '<span>No reports. Nothing of yours can see this far.</span>' : us.length ? unitLine(S, us) : '<span>No units here</span>') + '</div>';
       if (own && mv && us.length) { const u = us[0], why = G.nbrs(D, sel).map((to) => G.blocked(S, D, u, sel, to)).find((x) => x && x !== 'Not adjacent'); if (why) h += '<p class="hint">' + why + '.</p>'; }
     }
     if (S.phase === 'logistics') h += '<button type="button" class="next alt" id="toreport">Back to the logistics report</button>';
@@ -1121,6 +1170,7 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
     if (e.target.closest('#toreport')) return select(null);
     if (e.target.closest('#emerg')) return startMeeting(true);
     { const pw = e.target.closest('[data-pow]'); if (pw) { S.todt.pow.policy = pw.dataset.pow; S.todt.done.pow = S.todt.done.pow || pw.dataset.pow; S.alloc = G.defaultAlloc(S, G.linePlan(S, D)); sheet(); return draw(); } }
+    { const rc = e.target.closest('[data-recon]'); if (rc) { G.setRecon(S, rc.dataset.recon, +rc.dataset.d); sheet(); return draw(); } }
     { const a = e.target.closest('[data-line]'); if (a) { G.setAlloc(S, D, a.dataset.line, +a.dataset.d); sheet(); return draw(); } const pr = e.target.closest('[data-prio]'); if (pr) { G.setPriority(S, D, pr.dataset.prio); sheet(); return draw(); } if (e.target.closest('#signoff')) { G.signOff(S, D); undo = []; return select(null); } }
     if (e.target.id === 'newgame') { if (!wipe) { wipe = true; return sheet(); } wipe = false; S = G.newGame(D); undo = []; return select(null); }
     const b = e.target.closest('.st'); if (!b) return;
@@ -1146,7 +1196,7 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
   // ---- battle dialog ----
   const PIPS = { 1: [[12, 12]], 2: [[7, 7], [17, 17]], 3: [[7, 7], [12, 12], [17, 17]], 4: [[7, 7], [17, 7], [7, 17], [17, 17]], 5: [[7, 7], [17, 7], [12, 12], [7, 17], [17, 17]], 6: [[7, 6.5], [17, 6.5], [7, 12], [17, 12], [7, 17.5], [17, 17.5]] };
   const dice = (rolls) => rolls.map((r) => '<svg class="die' + (r.hit ? ' hit' : '') + '" viewBox="0 0 24 24" role="img" aria-label="' + r.r + (r.hit ? ', hit' : '') + '"><rect x="1.5" y="1.5" width="21" height="21" rx="4"/>' + PIPS[r.r].map((p) => '<circle cx="' + p[0] + '" cy="' + p[1] + '" r="2.1"/>').join('') + '</svg>').join('') || '<small>none</small>';
-  const sideList = (us, mode) => groups(us.filter((u) => u.steps > 0)).map(([k, list]) => list.length + ' ' + T[k].n.toLowerCase() + ' <small>(' + (T[k].air ? 3 : Math.max(...list.map((u) => G.val(S, u, mode))) ) + ')</small>').join(', ') || 'none left';
+  const sideList = (us, mode) => groups(us.filter((u) => u.steps > 0)).map(([k, list]) => list.length + ' ' + T[k].n.toLowerCase() + ' <small>(' + (T[k].air ? 3 : Math.max(...list.map((u) => G.val(S, u, mode) - (u.hvy && !u.known && mode === 'd' ? 1 : 0))) ) + ')</small>').join(', ') || 'none left';
   let vbHome = null, flyT = null;
   function flyTo(target) { // glide the view to a new frame
     cancelAnimationFrame(flyT); const from = Object.assign({}, vb), t0 = performance.now(), still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -1174,7 +1224,7 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
   }
   function round() {
     const r = G.rollRound(S, battle);
-    battle.html = battle.html.replace(/class="rd new"/g, 'class="rd"') + '<div class="rd new"><b>Round ' + battle.round + '</b><div>You ' + dice(r.aR) + ' <span>' + r.aHits + ' hit' + (r.aHits === 1 ? '' : 's') + '</span></div><div>They ' + dice(r.dR) + ' <span>' + r.dHits + ' hit' + (r.dHits === 1 ? '' : 's') + '</span></div></div>';
+    battle.html = battle.html.replace(/class="rd new"/g, 'class="rd"') + '<div class="rd new"><b>Round ' + battle.round + '</b><div>You ' + dice(r.aR) + ' <span>' + r.aHits + ' hit' + (r.aHits === 1 ? '' : 's') + '</span></div><div>They ' + dice(r.dR) + ' <span>' + r.dHits + ' hit' + (r.dHits === 1 ? '' : 's') + '</span></div>' + (battle.heavy ? '<div class="hv">' + (battle.heavyFirst ? 'Your anti-tank guns are bouncing off. These are tanks nobody briefed you on: T-34 and KV. ' : '') + battle.heavy + ' heavy tank piece' + (battle.heavy > 1 ? 's' : '') + ' identified (defence 3).</div>' : '') + '</div>'; battle.heavy = 0; battle.heavyFirst = false;
   }
   $('card').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
@@ -1248,7 +1298,7 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
   function startMeeting(em) { if (em) S.todt.emTurn = S.turn; G.openMeeting(S, em); save2(); paintMeeting(); }
   function save2() { try { localStorage.setItem(KEY, G.snapshot(S)); } catch (e) {} }
   function sovietTurn() {
-    const log = G.sovietPhase(S, D); draw();
+    const log = G.sovietPhase(S, D).filter((l) => !(G.FOG && l.fog)); seen = { turn: 0, m: {} }; draw();
     $('card').className = ''; $('modal').className = '';
     $('card').innerHTML = '<h2>Soviet reply</h2><p class="hint">' + G.dateOf(S.turn) + '. ' + (S.turn < 9 ? 'The Red Army is under orders to stand fast.' : 'The Red Army may now give ground.') + '</p><ul class="log">' + log.map((l) => '<li class="' + l.k + '">' + l.text + '</li>').join('') + '</ul><p class="hint">Losses so far: Soviet ' + S.lost.S + ' pieces (' + S.lost.surr + ' surrendered), Axis ' + S.lost.A + '.</p>' + (G.victory(S) && !S.vicShown ? '<div class="item"><h3>Victory</h3><p>You have held Moscow, Leningrad and Rostov together through two Soviet replies. The Soviet state can no longer sustain the war west of the Urals. You may play on.</p></div>' : '') + '<div class="btns"><button type="button" id="snext" class="pri">Start turn ' + (S.turn + 1) + '</button></div>'; if (G.victory(S)) S.vicShown = true;
     $('modal').hidden = false;

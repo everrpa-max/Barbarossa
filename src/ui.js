@@ -61,7 +61,7 @@
   let S = load() || G.newGame(D), undo = [], sel = null, pick = {}, battle = null, wipe = false;
   function load() { try { const o = JSON.parse(localStorage.getItem(KEY) || 'null'); return o && o.ctrl && o.units && o.ctrl.Moscow ? G.migrate(o, D) : null; } catch (e) { return null; } }
   function save() { if (battle || S.phase === 'soviet') return; try { localStorage.setItem(KEY, G.snapshot(S)); } catch (e) {} }
-  const groups = (us) => { const g = {}; for (const u of us) (g[u.type] = g[u.type] || []).push(u); return G.ORDER.filter((k) => g[k]).map((k) => [k, g[k]]); };
+  const groups = (us) => { const g = {}; for (const u of us) { const k = u.hvy && u.known ? 'S_hvy' : u.type; (g[k] = g[k] || []).push(u); } return G.ORDER.filter((k) => g[k]).map((k) => [k, g[k]]); };
 
   const SUPC = { full: '#3c9a52', strained: '#f2a93b', out: '#d0281c' };
   // silhouettes, drawn in the left half of a counter: tank in profile, aircraft from above, helmet for infantry
@@ -71,6 +71,9 @@
       air: 'M-4.5,-6.6l1,2.6v2.2l4.6,1.6v1.5l-4.6,-0.5v2.6l1.9,1.3v1.1l-2.9,-0.6l-2.9,0.6v-1.1l1.9,-1.3v-2.6l-4.6,0.5v-1.5l4.6,-1.6v-2.2z',
       i: 'M-9.3,1.2c-0.2,-7.6 9.4,-7.6 9.4,-0.6l1,2.3h-4.2l-0.6,-1.4h-5.3zM-8.2,2.6h3.6l0.5,1.3h-4.1zM-7.8,4.7h3.9v0.9h-3.9z' };
     el('path', { d: GLYPH[k === 'a' || k === 'air' ? k : 'i'], fill: '#fff' }, g); }
+  let vis = null, seen = { turn: 0, m: {} };
+  const fogged = (n) => (vis && S.ctrl[n] === 'S' && vis[n] !== 'contact' ? vis[n] || 'none' : null);
+  const BAND = ['no troops seen', 'a weak force', 'a moderate force', 'a strong force'];
   function counter(x, y, type, us, cls, sup) {
     const t = T[type], g = el('g', { class: 'c ' + (cls || ''), transform: 'translate(' + x + ',' + y + ')' }, gU);
     el('rect', { x: -10, y: -6.5, width: 22, height: 16, rx: 2, class: 'csh' }, g);
@@ -88,12 +91,15 @@
     for (const a of sup.net) { if (by[a].o !== 'S') continue; for (const b of G.nbrs(D, a)) { if (!sup.net.has(b) || seenE[b + '|' + a]) continue; seenE[a + '|' + b] = 1; const A = by[a].xy, B = by[b].xy; el('path', { d: 'M' + A + 'L' + B, class: 'rl1', stroke: ZC[zoneOf(a)] || '#1f2326' }, gL); el('path', { d: 'M' + A + 'L' + B, class: 'rl2' }, gL); } }
     const dest = sel ? destinations() : {}, mvPhase = S.phase === 'move1' || S.phase === 'move2';
     const prev = S.phase === 'logistics' ? G.supplyStatus(S, D, S.alloc).st : null;
+    vis = G.FOG ? G.sight(S, D) : null;
+    if (vis) { if (seen.turn !== S.turn) seen = { turn: S.turn, m: {} }; for (const n in vis) if (vis[n] === 'contact') seen.m[n] = 1; for (const n in seen.m) if (S.ctrl[n] === 'S') vis[n] = 'contact'; }
     for (const t of D.T) {
       if (t.o === 'X') continue;
-      const p = paths[t.n], axis = S.ctrl[t.n] === 'A', us = S.units[t.n];
+      const p = paths[t.n], axis = S.ctrl[t.n] === 'A', fg = fogged(t.n), us = fg ? [] : S.units[t.n];
       p.setAttribute('fill', axis ? (t.o === 'S' ? '#b9bdc1' : FILL[t.o]) : FILL.S);
       p.setAttribute('class', 't' + (t.n === sel ? ' sel' : '') + (dest[t.n] ? (dest[t.n] === 'attack' ? ' atk' : ' nb') : '') + (us.some((u) => u.oos) ? ' oos' : ''));
       const [x, y] = t.xy, g = [];
+      if (fg === 'recon') { const b = G.intel(S, D, t.n), c = el('g', { class: 'rc', transform: 'translate(' + x + ',' + (y + 2) + ')' }, gU); el('rect', { x: -13, y: -7, width: 26, height: 14, rx: 2 }, c); if (b) for (let i = 0; i < b; i++) el('rect', { x: -8.5 + i * 6.5, y: -3.5, width: 4.5, height: 7, class: 'pip' }, c); else el('text', { y: 3.5, 'text-anchor': 'middle' }, c).textContent = 'clear'; }
       const free = mvPhase && axis ? new Set(G.movable(S, D, t.n).map((u) => u.id)) : null;
       for (const [k, list] of groups(us)) {
         if (!free || T[k].side !== 'A') { g.push([k, list, '']); continue; }
@@ -157,6 +163,12 @@
     h += '</div>';
     { const p = S.todt && S.todt.pow; if (p && (p.seen || p.held)) { const feed = p.policy === 'feed', cost = Math.ceil(p.held / 4), west = p.moving.reduce((a, m) => a + m.n, 0);
       h += '<div class="item"><h3>Prisoners of war: ' + p.held + ' piece' + (p.held === 1 ? '' : 's') + ' held</h3><p>' + (feed ? 'You are feeding them and moving them west. That takes <b>' + cost + ' train' + (cost === 1 ? '' : 's') + '</b> out of your pool this turn. ' + west + ' on the way, ' + p.labour + ' at work in German industry (+' + G.labourBonus(S) + ' Industry).' : 'They are in open camps with almost no food, at no cost in trains. ' + p.dead + ' piece' + (p.dead === 1 ? '' : 's') + ' worth have died. Soviet troops now surrender ' + Math.round((S.surr || 0.67) * 100) + '% of the time when cut off.') + '</p><div class="prio"><button type="button" data-pow="feed" class="' + (feed ? 'on' : '') + '">Feed, move west</button><button type="button" data-pow="neglect" class="' + (feed ? '' : 'on') + '">Leave in camps</button></div><p class="hint">Feeding costs 1 train a turn for every 4 pieces held. Two pieces a turn go west and reach the factories about 2 months later: +1 Industry for every 5, up to +3. Left in the camps, half of those held die each turn and the surrender rate falls 3 points a turn, down to 35%.</p></div>'; } }
+    if (G.FOG && S.fho) { const f = S.fho, fields = Object.keys(S.units).filter((n) => S.ctrl[n] === 'A' && G.reconAt(S, n).max), ok = G.reconOK(S);
+      let idn = 0; const v = G.sight(S, D); for (const n in v) if (v[n] === 'contact') idn += G.ground(S.units[n]).length;
+      h += '<div class="item"><h3>Intelligence</h3><p>Foreign Armies East puts the Red Army at about <b>' + Math.max(f.est, idn) + ' pieces</b>' + (f.prev !== null && f.prev !== f.est ? ', revised from ' + f.prev : '') + '. ' + idn + ' identified in contact with your troops.</p>';
+      if (!ok) h += '<p>No reconnaissance flights: the weather has grounded them.</p>';
+      else if (fields.length) { h += '<p>Aircraft flying reconnaissance see ' + G.RECON_R + ' territories deep but support no battle this turn.</p><div class="rows">'; for (const n of fields) { const r = G.reconAt(S, n); h += '<div class="row ln"><span class="nm">' + n + ' <small>' + r.max + ' aircraft</small></span><button type="button" class="st" data-recon="' + n + '" data-d="-1" aria-label="Fewer on reconnaissance from ' + n + '">−</button><b class="q">' + r.n + '</b><button type="button" class="st" data-recon="' + n + '" data-d="1" aria-label="More on reconnaissance from ' + n + '">+</button></div>'; } h += '</div>'; }
+      h += '</div>'; }
     h += '<div class="prio"><span>Priority</span>' + [['', 'Even'], ['N', 'North'], ['C', 'Centre'], ['S', 'South']].map(([k, n]) => '<button type="button" data-prio="' + k + '" class="' + ((S.prio || '') === k ? 'on' : '') + '">' + n + '</button>').join('') + '</div>';
     h += '<p class="hint">Bars under your counters show the result: <b class="k f">green</b> supplied, <b class="k s">amber</b> strained, <b class="k o">red</b> out of supply. Heavy dashed lines are the army group boundaries, and each territory is tinted and labelled with the line that feeds it: where a piece stands decides which line supplies it. Trains a line cannot use are banked at its railhead, ' + G.STOCK_RATE + ' a turn at most and up to ' + G.STOCK_CAP + ', and spent automatically when the line falls short: a quiet turn builds up the next offensive. A line carries less the deeper its railhead, and a third of all trains are lost in deep winter. A piece short of supply two turns running falls out of supply and cannot attack. Supply only matters beyond the 1941 Soviet border: any piece on Axis home soil is supplied. Romanian, Hungarian and Italian troops count like German ones, on the South line. Finnish troops supply themselves. Tap a territory for detail.</p><button type="button" class="next" id="signoff">Sign off plan and move</button>' + (S.todt && S.todt.last !== S.turn && S.todt.emTurn !== S.turn ? '<button type="button" class="link" id="emerg">Call an emergency meeting with ' + G.minister(S) + '</button>' : '');
     return h;
@@ -167,7 +179,8 @@
     if (!sel && S.phase === 'logistics') { box.innerHTML = report(); return; }
     if (!sel) { box.innerHTML = '<h2>Turn ' + S.turn + '</h2><p>Tap one of your territories, choose units, then tap a highlighted neighbour. Yellow is a move, red is an attack. Bright counters can still move; faded ones are done.</p><p class="hint">A bar under a counter means supply trouble: <b class="k s">amber</b> strained (attack −1, no exploitation), <b class="k o">red</b> out of supply. Supply follows your pieces as they move: a panzer that outruns it stops and fights weaker at once. When you pick units, a dot on each target shows the supply you would have there. A red ✕ is a rail line cut by partisans; a piece left in a captured territory prevents that. Diamonds mark plunder: <b class="k f">green</b> untouched, numbered while your infantry live off it, <b class="k g">grey</b> picked clean. Fuel ' + S.fuel + ' (+' + G.fuelIncome(S) + ' a turn).</p>' + nextBtn() + '<button type="button" class="link" id="newgame">' + (wipe ? 'Tap again to erase this game and restart' : 'Start a new game') + '</button>'; return; }
     wipe = false;
-    const t = by[sel], us = S.units[sel], mv = S.phase === 'move1' || S.phase === 'move2', own = S.ctrl[sel] === 'A', sup0 = G.supplyInfo(S, D);
+    const fgS = fogged(sel);
+    const t = by[sel], us = fgS ? [] : S.units[sel], mv = S.phase === 'move1' || S.phase === 'move2', own = S.ctrl[sel] === 'A', sup0 = G.supplyInfo(S, D);
     const tags = [own ? (t.o === 'S' ? 'Captured' : OWN[t.o]) : 'Soviet Union'];
     if (t.f.includes('obj')) tags.push('objective'); if (t.f.includes('src')) tags.push('supply source'); if (t.f.includes('marsh')) tags.push('marsh, no armor'); if (t.f.includes('river')) tags.push('river line: defenders +1 in round 1'); if (t.f.includes('fort')) { const sg = (S.siege || {})[sel] || 0; tags.push('fortress city: Soviet defenders +1 every round, raises militia' + (sel === 'Leningrad' ? ', supplied across Lake Ladoga so it cannot be starved' : sg >= 3 ? '. <b class="k o">Encircled ' + sg + ' turns: bonus lost, garrison starving</b>' : sg === 2 ? '. <b class="k o">Encircled 2 turns: defence bonus lost</b>, starves next turn' : sg === 1 ? '. Encircled 1 turn: bonus is lost after 2, the garrison starves after 3' : '. Take every neighbouring territory and it loses the bonus after 2 turns and starves after 3')); }
     if (S.cutRail && S.cutRail[sel] && own) tags.push('<b class="k o">rail cut by partisans this turn</b>'); else if (own && G.partisanChance(S, D, sel) > 0) tags.push('no garrison: ' + Math.round(G.partisanChance(S, D, sel) * 100) + '% partisan risk a turn');
@@ -183,7 +196,7 @@
       const stuck = us.length - can.reduce((a, c) => a + c[1].length, 0);
       h += '<p class="hint">Tap a highlighted territory to send them.' + (stuck ? ' ' + stuck + ' other piece' + (stuck > 1 ? 's' : '') + ' here cannot move now.' : '') + '</p>';
     } else {
-      h += '<div class="units">' + (us.length ? unitLine(S, us) : '<span>No units here</span>') + '</div>';
+      h += '<div class="units">' + (fgS === 'recon' ? '<span>Air reconnaissance reports ' + BAND[G.intel(S, D, sel)] + '.</span>' : fgS ? '<span>No reports. Nothing of yours can see this far.</span>' : us.length ? unitLine(S, us) : '<span>No units here</span>') + '</div>';
       if (own && mv && us.length) { const u = us[0], why = G.nbrs(D, sel).map((to) => G.blocked(S, D, u, sel, to)).find((x) => x && x !== 'Not adjacent'); if (why) h += '<p class="hint">' + why + '.</p>'; }
     }
     if (S.phase === 'logistics') h += '<button type="button" class="next alt" id="toreport">Back to the logistics report</button>';
@@ -196,6 +209,7 @@
     if (e.target.closest('#toreport')) return select(null);
     if (e.target.closest('#emerg')) return startMeeting(true);
     { const pw = e.target.closest('[data-pow]'); if (pw) { S.todt.pow.policy = pw.dataset.pow; S.todt.done.pow = S.todt.done.pow || pw.dataset.pow; S.alloc = G.defaultAlloc(S, G.linePlan(S, D)); sheet(); return draw(); } }
+    { const rc = e.target.closest('[data-recon]'); if (rc) { G.setRecon(S, rc.dataset.recon, +rc.dataset.d); sheet(); return draw(); } }
     { const a = e.target.closest('[data-line]'); if (a) { G.setAlloc(S, D, a.dataset.line, +a.dataset.d); sheet(); return draw(); } const pr = e.target.closest('[data-prio]'); if (pr) { G.setPriority(S, D, pr.dataset.prio); sheet(); return draw(); } if (e.target.closest('#signoff')) { G.signOff(S, D); undo = []; return select(null); } }
     if (e.target.id === 'newgame') { if (!wipe) { wipe = true; return sheet(); } wipe = false; S = G.newGame(D); undo = []; return select(null); }
     const b = e.target.closest('.st'); if (!b) return;
@@ -221,7 +235,7 @@
   // ---- battle dialog ----
   const PIPS = { 1: [[12, 12]], 2: [[7, 7], [17, 17]], 3: [[7, 7], [12, 12], [17, 17]], 4: [[7, 7], [17, 7], [7, 17], [17, 17]], 5: [[7, 7], [17, 7], [12, 12], [7, 17], [17, 17]], 6: [[7, 6.5], [17, 6.5], [7, 12], [17, 12], [7, 17.5], [17, 17.5]] };
   const dice = (rolls) => rolls.map((r) => '<svg class="die' + (r.hit ? ' hit' : '') + '" viewBox="0 0 24 24" role="img" aria-label="' + r.r + (r.hit ? ', hit' : '') + '"><rect x="1.5" y="1.5" width="21" height="21" rx="4"/>' + PIPS[r.r].map((p) => '<circle cx="' + p[0] + '" cy="' + p[1] + '" r="2.1"/>').join('') + '</svg>').join('') || '<small>none</small>';
-  const sideList = (us, mode) => groups(us.filter((u) => u.steps > 0)).map(([k, list]) => list.length + ' ' + T[k].n.toLowerCase() + ' <small>(' + (T[k].air ? 3 : Math.max(...list.map((u) => G.val(S, u, mode))) ) + ')</small>').join(', ') || 'none left';
+  const sideList = (us, mode) => groups(us.filter((u) => u.steps > 0)).map(([k, list]) => list.length + ' ' + T[k].n.toLowerCase() + ' <small>(' + (T[k].air ? 3 : Math.max(...list.map((u) => G.val(S, u, mode) - (u.hvy && !u.known && mode === 'd' ? 1 : 0))) ) + ')</small>').join(', ') || 'none left';
   let vbHome = null, flyT = null;
   function flyTo(target) { // glide the view to a new frame
     cancelAnimationFrame(flyT); const from = Object.assign({}, vb), t0 = performance.now(), still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -249,7 +263,7 @@
   }
   function round() {
     const r = G.rollRound(S, battle);
-    battle.html = battle.html.replace(/class="rd new"/g, 'class="rd"') + '<div class="rd new"><b>Round ' + battle.round + '</b><div>You ' + dice(r.aR) + ' <span>' + r.aHits + ' hit' + (r.aHits === 1 ? '' : 's') + '</span></div><div>They ' + dice(r.dR) + ' <span>' + r.dHits + ' hit' + (r.dHits === 1 ? '' : 's') + '</span></div></div>';
+    battle.html = battle.html.replace(/class="rd new"/g, 'class="rd"') + '<div class="rd new"><b>Round ' + battle.round + '</b><div>You ' + dice(r.aR) + ' <span>' + r.aHits + ' hit' + (r.aHits === 1 ? '' : 's') + '</span></div><div>They ' + dice(r.dR) + ' <span>' + r.dHits + ' hit' + (r.dHits === 1 ? '' : 's') + '</span></div>' + (battle.heavy ? '<div class="hv">' + (battle.heavyFirst ? 'Your anti-tank guns are bouncing off. These are tanks nobody briefed you on: T-34 and KV. ' : '') + battle.heavy + ' heavy tank piece' + (battle.heavy > 1 ? 's' : '') + ' identified (defence 3).</div>' : '') + '</div>'; battle.heavy = 0; battle.heavyFirst = false;
   }
   $('card').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
@@ -323,7 +337,7 @@
   function startMeeting(em) { if (em) S.todt.emTurn = S.turn; G.openMeeting(S, em); save2(); paintMeeting(); }
   function save2() { try { localStorage.setItem(KEY, G.snapshot(S)); } catch (e) {} }
   function sovietTurn() {
-    const log = G.sovietPhase(S, D); draw();
+    const log = G.sovietPhase(S, D).filter((l) => !(G.FOG && l.fog)); seen = { turn: 0, m: {} }; draw();
     $('card').className = ''; $('modal').className = '';
     $('card').innerHTML = '<h2>Soviet reply</h2><p class="hint">' + G.dateOf(S.turn) + '. ' + (S.turn < 9 ? 'The Red Army is under orders to stand fast.' : 'The Red Army may now give ground.') + '</p><ul class="log">' + log.map((l) => '<li class="' + l.k + '">' + l.text + '</li>').join('') + '</ul><p class="hint">Losses so far: Soviet ' + S.lost.S + ' pieces (' + S.lost.surr + ' surrendered), Axis ' + S.lost.A + '.</p>' + (G.victory(S) && !S.vicShown ? '<div class="item"><h3>Victory</h3><p>You have held Moscow, Leningrad and Rostov together through two Soviet replies. The Soviet state can no longer sustain the war west of the Urals. You may play on.</p></div>' : '') + '<div class="btns"><button type="button" id="snext" class="pri">Start turn ' + (S.turn + 1) + '</button></div>'; if (G.victory(S)) S.vicShown = true;
     $('modal').hidden = false;

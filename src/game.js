@@ -9,10 +9,11 @@
     H_mob: { n: 'Hungarian mobile', a: 2, d: 2, m: 2, steps: 1, side: 'A', nat: 'H', k: 'a', armor: 1 },
     S_rifle: { n: 'Rifle', a: 1, d: 2, m: 1, steps: 1, side: 'S', nat: 'S', k: 'i' },
     S_mech: { n: 'Mechanized', a: 2, d: 2, m: 2, steps: 1, side: 'S', nat: 'S', k: 'a', armor: 1 },
+    S_hvy: { n: 'Heavy tanks', a: 2, d: 3, m: 2, steps: 1, side: 'S', nat: 'S', k: 'a', armor: 1 }, // display only: a mechanized piece with u.hvy, once identified
     S_fe: { n: 'Far East rifle', a: 2, d: 3, m: 1, steps: 2, side: 'S', nat: 'S', k: 'i', elite: 1 },
     I_inf: { n: 'Italian infantry', a: 1, d: 2, m: 1, steps: 1, side: 'A', nat: 'I', k: 'i' },
   };
-  const ORDER = ['G_pz', 'G_inf', 'G_air', 'F_inf', 'R_inf', 'I_inf', 'H_mob', 'S_mech', 'S_fe', 'S_rifle'];
+  const ORDER = ['G_pz', 'G_inf', 'G_air', 'F_inf', 'R_inf', 'I_inf', 'H_mob', 'S_hvy', 'S_mech', 'S_fe', 'S_rifle'];
   const SETUP_MAP = { i: 'G_inf', a: 'G_pz', r: 'R_inf', f: 'F_inf', h: 'H_mob', air: 'G_air' };
   const LATE = ['Iasi', 'Galati', 'Hungary', 'Helsinki', 'Finnish Karelia', 'Kajaani']; // fronts that open on turn 2
   const FIN_OK = ['Helsinki', 'Finnish Karelia', 'Kajaani', 'Vyborg', 'Petrozavodsk', 'Medvezhyegorsk'];
@@ -21,7 +22,7 @@
   const tn = (k, d) => (TUNE[k] === undefined ? d : TUNE[k]);
   const FUEL_START = tn('FUEL_START', 60), FUEL_IN = tn('FUEL_IN', 14), FUEL_CAP = tn('FUEL_CAP', 80), WEAR_MAX = tn('WEAR_MAX', 10), WEAR_REST = 3, FORAGE_TURNS = 2;
   const REACH = tn('REACH', 2), CONV = tn('CONV', 1), LUNGE = tn('LUNGE', 0), OOS_NOATT = tn('OOS_NOATT', 1);
-  const FORT_HOLD = tn('FORT_HOLD', 1);
+  const FORT_HOLD = tn('FORT_HOLD', 1), FOG = tn('FOG', 1), HEAVY = tn('HEAVY', 1), RECON_R = tn('RECON_R', 3), FHO0 = tn('FHO0', 0.58);
   const FORT = tn('FORT', 1), DEPTH = tn('DEPTH', 1), FLANK = tn('FLANK', 1), RETREAT_FROM = tn('RETREAT_FROM', 4), SOV_LATE = tn('SOV_LATE', 4), SOV_SKILL = tn('SOV_SKILL', 1), MILITIA = tn('MILITIA', 4), PARTISANS = tn('PARTISANS', 1), WINTER_RAIL = tn('WINTER_RAIL', 0.7), ESCALATE = tn('ESCALATE', 1), LEASH = tn('LEASH', 1), SCREEN = tn('SCREEN', 1), FRONT = tn('FRONT', 0), FORT_KEEP = tn('FORT_KEEP', 5), SOV_DEF_FROM = tn('SOV_DEF_FROM', 99), STOCK_CAP = tn('STOCK_CAP', 12), STOCK_RATE = tn('STOCK_RATE', 4), MUD_ATT = tn('MUD_ATT', 0);
   // rail lines: every line draws on the one German pool of trains. Minor allies supply themselves only on their own soil
   const TRAINS = tn('TRAINS', 34), LINE_BASE = tn('LINE_BASE', 22), LINE_DROP = tn('LINE_DROP', 3), LINE_MIN = 4;
@@ -62,12 +63,14 @@
         for (let i = 0; i < t.u[k]; i++) s.units[t.n].push(mkUnit(s, type, LATE.includes(t.n)));
       }
     }
-    initTodt(s);
+    initTodt(s); initFog(s);
     return s;
   }
   function mkUnit(s, type, frozen) {
     const T = TYPES[type];
-    return { id: s.uid++, type, steps: T.steps, mp: T.m, frozen: !!frozen };
+    const u = { id: s.uid++, type, steps: T.steps, mp: T.m, frozen: !!frozen };
+    if (HEAVY && type === 'S_mech' && rng() < (s.turn < 9 ? 0.15 : s.turn < 15 ? 0.4 : 0.6)) u.hvy = true; // T-34 and KV: few in June, most of the tank park by 1942
+    return u;
   }
   const info = (D) => { if (!D._by) { D._by = {}; D.T.forEach((t) => (D._by[t.n] = t)); } return D._by; };
   const terr = (D, n) => info(D)[n];
@@ -80,6 +83,7 @@
     const T = TYPES[u.type];
     let v = T[mode];
     if (!T.air && u.steps < T.steps) v -= 1;
+    if (u.hvy && mode === 'd') v += 1;
     if (u.oos) v -= 1;
     else if (u.strained && mode === 'a') v -= 1; // beyond comfortable reach of the railhead
     if (T.side === 'S' && s.turn === 1) v -= 1; // surprise
@@ -143,7 +147,7 @@
     const out = [];
     for (const n in s.units) {
       if (s.ctrl[n] !== 'A' || dist(D, n, target, 2) > 2) continue;
-      for (const u of s.units[n]) if (TYPES[u.type].air && !u.used && !u.rebased && !u.frozen && !u.oos) out.push({ u, base: n });
+      for (const u of s.units[n]) if (TYPES[u.type].air && !u.used && !u.recon && !u.rebased && !u.frozen && !u.oos) out.push({ u, base: n });
     }
     return out;
   }
@@ -167,6 +171,7 @@
     const aR = roll(b.att.concat(b.air.map((x) => x.u)), 'a'), dR = roll(b.def, 'd');
     const aHits = aR.filter((x) => x.hit).length, dHits = dR.filter((x) => x.hit).length;
     const dLost = applyHits(b.def, aHits), aLost = applyHits(b.att, dHits);
+    const found = b.def.concat(b.att).filter((u) => u.hvy && !u.known); found.forEach((u) => (u.known = true)); if (found.length && b.attSide !== 'S') { b.heavy = found.length; if (!s.kvSeen) { s.kvSeen = s.turn; b.heavyFirst = true; } }
     if (!ground(b.def).length || !ground(b.att).length) { b.over = true; b.result = ground(b.att).length ? 'won' : 'lost'; }
     return { aR, dR, aHits, dHits, aLost, dLost };
   }
@@ -407,7 +412,7 @@
     if (!cand.length) cand = Object.keys(s.ctrl).filter((n) => s.ctrl[n] === 'S' && sup.has(n));
     if (!cand.length) { // every source has fallen: the new armies form beyond the map and come back for the eastern edge
       if (!DEPTH) return; s.reserve = s.reserve || []; for (const type of arr) { const u = mkUnit(s, type); u.acted = true; s.reserve.push(u); }
-      log.push({ k: 'sov', text: arr.length + ' new Soviet pieces are forming beyond the Volga.' }); return;
+      log.push({ k: 'sov', text: arr.length + ' new Soviet pieces are forming beyond the Volga.', fog: true }); return;
     }
     const objs = Object.keys(OBJ_W).map((o) => [OBJ_W[o] * (s.ctrl[o] === 'S' ? 1 : 0.6), bfs(D, o)]); // lost cities still pull armies toward them
     for (const t of D.T) if (t.f.includes('fort') && s.ctrl[t.n] === 'S' && sup.has(t.n) && fd[t.n] <= 3 && !cand.includes(t.n)) cand.push(t.n);
@@ -423,7 +428,7 @@
       const u = mkUnit(s, type); u.acted = true; s.units[best].push(u); placed[best] = (placed[best] || 0) + 1;
     }
     const where = Object.keys(placed).sort((a, b) => placed[b] - placed[a]);
-    log.push({ k: 'sov', text: arr.length + ' new Soviet pieces mobilized: ' + where.slice(0, 4).map((n) => placed[n] + ' at ' + n).join(', ') + (where.length > 4 ? ' and elsewhere' : '') + '.' });
+    log.push({ k: 'sov', text: arr.length + ' new Soviet pieces mobilized: ' + where.slice(0, 4).map((n) => placed[n] + ' at ' + n).join(', ') + (where.length > 4 ? ' and elsewhere' : '') + '.', fog: true });
   }
   const FOREST = ['Pinsk Marshes', 'Minsk', 'Bobruisk', 'Baranovichi', 'Polotsk', 'Vitebsk', 'Mogilev', 'Gomel', 'Roslavl', 'Bryansk', 'Velikiye Luki', 'Demyansk', 'Novgorod', 'Luga'];
   // partisans cut the rail in captured territory left without a garrison; light in 1941, heavier from 1942 and under a brutal occupation
@@ -443,7 +448,7 @@
   function sovietReserve(s, D, log) {
     if (!DEPTH || !s.reserve || !s.reserve.length) return;
     const open = EDGE.filter((n) => s.ctrl[n] === 'S');
-    if (open.length) { s.reserve.forEach((u, i) => s.units[open[i % open.length]].push(u)); log.push({ k: 'sov', text: s.reserve.length + ' Soviet pieces return from beyond the Volga at ' + open.slice(0, 3).join(', ') + '.' }); s.reserve = []; return; }
+    if (open.length) { s.reserve.forEach((u, i) => s.units[open[i % open.length]].push(u)); log.push({ k: 'sov', text: s.reserve.length + ' Soviet pieces return from beyond the Volga at ' + open.slice(0, 3).join(', ') + '.', fog: true }); s.reserve = []; return; }
     const target = EDGE.slice().sort((a, b) => ground(s.units[a]).reduce((x, u) => x + val(s, u, 'd'), 0) - ground(s.units[b]).reduce((x, u) => x + val(s, u, 'd'), 0))[0];
     const att = s.reserve.slice(), defs = ground(s.units[target]);
     if (att.reduce((a, u) => a + val(s, u, 'a'), 0) < defs.reduce((a, u) => a + val(s, u, 'd'), 0)) return; // keep massing
@@ -460,7 +465,7 @@
     if (!MILITIA) return; const fd = frontDist(s, D); s.militia = s.militia || {};
     for (const t of D.T) { if (!t.f.includes('fort') || s.ctrl[t.n] !== 'S' || fd[t.n] > 2) continue; const had = s.militia[t.n] || 0; if (had >= MILITIA) continue;
       const n = had === 0 ? 2 : 1; for (let i = 0; i < n; i++) { const u = mkUnit(s, 'S_rifle'); u.acted = true; s.units[t.n].push(u); } s.militia[t.n] = had + n;
-      log.push({ k: 'sov', text: t.n + ' raises ' + n + ' piece' + (n > 1 ? 's' : '') + ' of workers\u2019 militia.' }); }
+      log.push({ k: 'sov', text: t.n + ' raises ' + n + ' piece' + (n > 1 ? 's' : '') + ' of workers\u2019 militia.', fog: true }); }
   }
   function sovietAttacks(s, D, log) {
     const w = weather(s.turn), winter = w === 'winter', thr = s.turn <= 3 || winter ? 1.0 : 1.6;
@@ -547,7 +552,7 @@
         s.units[M].splice(s.units[M].indexOf(u), 1); s.units[at].push(u); u.acted = true; movedN++; if (at === N) need--;
       }
     }
-    if (movedN) log.push({ k: 'sov', text: movedN + ' Soviet pieces move up toward the front.' });
+    if (movedN) log.push({ k: 'sov', text: movedN + ' Soviet pieces move up toward the front.', fog: true });
   }
   function newTurn(s, D) {
     s.turn++; s.phase = 'move1'; s.battles = {};
@@ -561,7 +566,7 @@
         if (!u.moved && !u.oos && !u.strained) u.wear = Math.max(0, (u.wear || 0) - WEAR_REST);
         if ((u.wear || 0) >= WEAR_MAX) { u.wear -= WEAR_MAX; if (u.steps > 1) { u.steps--; log.worn++; } }
       }
-      u.wasActive = !!u.active; u.mp = T.m; delete u.active; delete u.moved; delete u.exploit; delete u.used; delete u.rebased; delete u.frozen;
+      u.wasActive = !!u.active; u.mp = T.m; delete u.active; delete u.moved; delete u.exploit; delete u.used; delete u.recon; delete u.rebased; delete u.frozen;
     }
     const report = { weather: weather(s.turn), changed: weather(s.turn) !== weather(s.turn - 1), arrivals: [], fuel: s.fuel, worn: log.worn, converted };
     for (const [type, n, where] of AX_REINF[s.turn] || []) {
@@ -574,7 +579,35 @@
     s.alloc = defaultAlloc(s, linePlan(s, D)); s.phase = 'logistics';
     return report;
   }
+  // ---- fog of war: the front is seen, the depth is not ----
+  const hash = (str) => { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0) / 4294967296; };
+  const sovTotal = (s) => Object.keys(s.units).reduce((a, n) => a + s.units[n].filter((u) => sideOf(u) === 'S' && u.steps > 0).length, 0) + (s.reserve ? s.reserve.length : 0);
+  function initFog(s) { s.fogSeed = Math.floor(Math.random() * 1e9); const t = sovTotal(s); s.fho = { est: Math.round(FHO0 * t), prev: null, truth: t, at: s.turn }; }
+  const reconOK = (s) => weather(s.turn) === 'clear';
+  // contact: Soviet ground next to your ground troops. recon: within reach of an aircraft flying reconnaissance, in clear weather
+  function sight(s, D) {
+    const v = {};
+    for (const n in s.units) { if (s.ctrl[n] !== 'A' || !ground(s.units[n]).some((u) => sideOf(u) === 'A')) continue; for (const x of nbrs(D, n)) if (s.ctrl[x] === 'S') v[x] = 'contact'; }
+    if (reconOK(s)) for (const n in s.units) { if (s.ctrl[n] !== 'A' || !s.units[n].some((u) => u.recon)) continue; for (const x in s.ctrl) if (s.ctrl[x] === 'S' && !v[x] && dist(D, n, x, RECON_R) <= RECON_R) v[x] = 'recon'; }
+    return v;
+  }
+  // what the observers report: 0 nothing seen, 1 weak, 2 moderate, 3 strong. One report in four is off by a band; empty ground is never misread
+  function intel(s, D, n) {
+    const c = ground(s.units[n]).length; if (!c) return 0;
+    let b = c <= 2 ? 1 : c <= 5 ? 2 : 3; const r = hash(s.fogSeed + '|' + s.turn + '|' + n);
+    if (r < 0.125) b = Math.max(1, b - 1); else if (r < 0.25) b = Math.min(3, b + 1);
+    return b;
+  }
+  const reconAt = (s, n) => { const air = s.units[n].filter((u) => TYPES[u.type].air && !u.frozen && !u.oos && !u.rebased); return { n: air.filter((u) => u.recon).length, max: air.length }; };
+  function setRecon(s, n, d) { // committed with the logistics plan: an aircraft watching the roads supports no battle this turn
+    if (s.phase !== 'logistics' || s.ctrl[n] !== 'A') return;
+    const air = s.units[n].filter((u) => TYPES[u.type].air && !u.frozen && !u.oos && !u.rebased);
+    if (d > 0) { const u = air.find((x) => !x.recon); if (u) u.recon = true; } else { const u = air.find((x) => x.recon); if (u) delete u.recon; }
+  }
+  // Foreign Armies East revises its count of the Red Army at each monthly meeting, from what was true a month before, and still short of it
+  function fhoRevise(s) { const f = Math.min(0.9, 0.6 + 0.03 * (s.turn / 2)), t = sovTotal(s); s.fho = { est: Math.round(f * s.fho.truth), prev: s.fho.est, truth: t, at: s.turn }; }
   function migrate(s, D) {
+    if (!s.fho) initFog(s);
     if (!s.rail) { s.rail = {}; s.fuel = FUEL_START; }
     if (!s.cap) s.cap = {}; if (!s.loot) { s.loot = {}; for (const n in s.cap) s.loot[n] = s.cap[n]; for (const t of D.T) if (t.o === 'S' && s.ctrl[t.n] === 'A' && s.loot[t.n] === undefined) s.loot[t.n] = 0; }
     if (s.pool === undefined) { s.pool = TRAINS; s.prio = null; s.alloc = null; }
@@ -721,6 +754,7 @@
   }
   // every turn: deliveries, repairs, prisoners
   function todtTurn(s, D, report) {
+    if (s.fho && s.turn % 2 === 0 && s.fho.at !== s.turn) fhoRevise(s);
     const t = s.todt; if (!t) return;
     const got = s.lost.surr - t.pow.seen; t.pow.seen = s.lost.surr; t.pow.held += got;
     if (t.pow.policy === 'feed') {
@@ -749,6 +783,6 @@
     if (fixed) { report.arrivals.push(fixed + ' damaged piece' + (fixed > 1 ? 's' : '') + ' repaired'); t.repaired += fixed; }
     t.fx = t.fx.filter((f) => f.until >= s.turn);
   }
-  const api = { TYPES, ORDER, FIN_OK, newGame, nbrs, sideOf, ground, enemyUnits, val, blocked, movable, move, snapshot, restore, airInRange, startBattle, rollRound, endBattle, nextPhase, supplied, pockets, sovietPhase, newTurn, dateOf, objectives, victory, partisanChance, weather, frontDist, supplyInfo, migrate, forecast, lootState, lootLeft, linePlan, defaultAlloc, supplyStatus, setAlloc, setPriority, signOff, LINES, ZONE, HOME, STOCK_CAP, STOCK_RATE, PROD, PLINES, HIST, AGENDA, minister, speer, costOf, industry, labourBonus, budgetLeft, poolNow, fuelIncome, meetingDue, eta, openMeeting, todtAlloc, pipeOptions, pipeAction, agendaChoose, closeMeeting, powTrains, MAN, fuelCost, FUEL_IN, WEAR_MAX, setRng: (f) => (rng = f) };
+  const api = { FOG, sight, intel, reconAt, setRecon, reconOK, RECON_R, sovTotal, TYPES, ORDER, FIN_OK, newGame, nbrs, sideOf, ground, enemyUnits, val, blocked, movable, move, snapshot, restore, airInRange, startBattle, rollRound, endBattle, nextPhase, supplied, pockets, sovietPhase, newTurn, dateOf, objectives, victory, partisanChance, weather, frontDist, supplyInfo, migrate, forecast, lootState, lootLeft, linePlan, defaultAlloc, supplyStatus, setAlloc, setPriority, signOff, LINES, ZONE, HOME, STOCK_CAP, STOCK_RATE, PROD, PLINES, HIST, AGENDA, minister, speer, costOf, industry, labourBonus, budgetLeft, poolNow, fuelIncome, meetingDue, eta, openMeeting, todtAlloc, pipeOptions, pipeAction, agendaChoose, closeMeeting, powTrains, MAN, fuelCost, FUEL_IN, WEAR_MAX, setRng: (f) => (rng = f) };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Game = api;
 })(typeof window !== 'undefined' ? window : globalThis);

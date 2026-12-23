@@ -74,4 +74,6 @@ header button{font-family:var(--disp);font-size:15px;font-weight:600;letter-spac
 #card.memo .opt{border-radius:0;border-color:#8d8676;font-family:var(--type);font-size:13.5px}#card.memo .opt.on{border:2px solid #20262b;background:#fff7d6}
 #card.memo .acts button{border-radius:0;font-family:var(--type);font-size:12px;background:#fbf8ee}
 .tl{display:block;width:100%;margin:2px 0 10px}.tl text{font-family:var(--disp);font-size:10px;letter-spacing:.08em;fill:#4c463c;text-transform:uppercase}.tl .ax{stroke:#20262b;stroke-width:1}.tl .tk{stroke:#8d8676;stroke-width:1;stroke-dasharray:2 3}.tl .lbl{font-family:var(--type);font-size:9.5px;letter-spacing:0;text-transform:none;fill:#20262b}
+.rc rect{fill:#f6f2e6;fill-opacity:.85;stroke:var(--sov);stroke-width:1;stroke-dasharray:3 2}.rc .pip{fill:var(--sov);stroke:none;stroke-dasharray:none;fill-opacity:1}.rc text{font-family:var(--disp);font-size:8px;letter-spacing:.06em;fill:#5d5248;text-transform:uppercase}g.rc{pointer-events:none}
+.hv{font-family:var(--disp);font-size:14px;letter-spacing:.03em;color:#a3312a;margin-top:4px}
 </style>

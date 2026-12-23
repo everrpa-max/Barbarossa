@@ -20,7 +20,7 @@
   const SURRENDER = 0.67;
   const TUNE = typeof process !== 'undefined' && process.env && process.env.BARB ? JSON.parse(process.env.BARB) : {};
   const tn = (k, d) => (TUNE[k] === undefined ? d : TUNE[k]);
-  const OIL = tn('OIL', 1), FUEL_START = tn('FUEL_START', OIL ? 80 : 60), FUEL_IN = tn('FUEL_IN', 14), FUEL_CAP = tn('FUEL_CAP', OIL ? 250 : 80), DEPOT_CAP = tn('DEPOT_CAP', 16), DEPOT_START = tn('DEPOT_START', 10), LIFT = tn('LIFT', 0.4), PLOESTI = tn('PLOESTI', 4), RAID = tn('RAID', 2), SOV_OIL_LAG = tn('SOV_OIL_LAG', 12), SOV_OIL_END = tn('SOV_OIL_END', 26), WELL_HOME = tn('WELL_HOME', 26),
+  const OIL = tn('OIL', 1), FUEL_START = tn('FUEL_START', OIL ? 80 : 60), FUEL_IN = tn('FUEL_IN', 14), FUEL_CAP = tn('FUEL_CAP', OIL ? 250 : 80), DEPOT_CAP = tn('DEPOT_CAP', 16), DEPOT_START = tn('DEPOT_START', 10), LIFT = tn('LIFT', 0.4), PLOESTI = tn('PLOESTI', 4), RAID = tn('RAID', 2), SOV_OIL_LAG = tn('SOV_OIL_LAG', 9), SOV_OIL_END = tn('SOV_OIL_END', 17), WELL_HOME = tn('WELL_HOME', 26),
     WELLS = { Maikop: { n: 1, after: 12 }, Grozny: { n: 2, after: 12 }, Baku: { n: 4, after: 16 } }, // wrecked wells: nothing for half a year, then fuel for the troops on the spot; none reaches the Reich for a year, and then only by tanker from Batumi
     WEAR_MAX = tn('WEAR_MAX', 10), WEAR_REST = 3, FORAGE_TURNS = 2;
   const REACH = tn('REACH', 2), CONV = tn('CONV', 1), LUNGE = tn('LUNGE', 0), OOS_NOATT = tn('OOS_NOATT', 1);
@@ -35,6 +35,9 @@
   const SOV_RIFLE = { 1: 4, 2: 8, 3: 8, 4: 7, 5: 7, 6: 7, 7: 1, 8: 1, 9: 3, 10: 3, 11: 3, 12: 3, 13: 3, 14: 3 }; // new armies at about 1.5 pieces each
   const sovArrivals = (turn) => { const out = []; const n = SOV_RIFLE[turn] === undefined ? SOV_LATE : SOV_RIFLE[turn]; for (let i = 0; i < n; i++) out.push('S_rifle'); if (turn >= 9 && turn <= 11) out.push('S_fe'); if (turn >= 8 && turn % 2 === 0) out.push('S_mech'); return out; };
   const OBJ_W = { Moscow: 4, Leningrad: 3, Kiev: 2.5, Kharkov: 2, Rostov: 2, Stalingrad: 2, Baku: 2, Smolensk: 1.5, Odessa: 1, Crimea: 1, Minsk: 1 };
+  // the high passes of the main Caucasus range are snowed in from November to April
+  const PASSES = ['Pyatigorsk|Sukhumi', 'Pyatigorsk|Tbilisi', 'Pyatigorsk|Batumi', 'Grozny|Tbilisi', 'Makhachkala|Tbilisi'];
+  const passShut = (s, a, b) => { if (!PASSES.includes(a + '|' + b) && !PASSES.includes(b + '|' + a)) return false; const m = turnDate(s.turn).getUTCMonth() + 1; return m >= 11 || m <= 4; };
   const turnDate = (turn) => new Date(Date.UTC(1941, 5, 22 + 14 * (turn - 1)));
   function weather(turn) {
     const d = turnDate(turn), md = (d.getUTCMonth() + 1) * 100 + d.getUTCDate();
@@ -106,6 +109,8 @@
     if (u.mp <= 0) return 'No movement left';
     if (T.nat === 'F' && !FIN_OK.includes(to)) return 'Finnish units stop at their old border';
     if (T.armor && info(D)[to].f.includes('marsh')) return 'Armor cannot enter the marshes';
+    if (T.armor && info(D)[to].f.includes('mtn') && s.ctrl[to] !== 'A') return 'Armor cannot fight its way into the mountains';
+    if (!T.air && passShut(s, from, to)) return 'The passes are snowed in until May';
     if (T.air && s.ctrl[to] !== 'A') return 'Air units only rebase to friendly territory';
     if (fuelCost(u) > fuelAt(s, from)) return depotOf(from) ? 'No fuel at the ' + LINES[depotOf(from)].name + ' depot' : 'Not enough fuel';
     if (FRONT && !T.air && s.battles[to] && s.battles[to].length >= FRONT) return 'No room: only ' + FRONT + ' pieces can attack one territory';
@@ -159,7 +164,7 @@
     return out;
   }
   function startBattle(s, target, D) {
-    return { target, att: s.battles[target], def: enemyUnits(s, target, 'A'), air: [], round: 0, over: false, result: null, attSide: 'A', river: !!D && info(D)[target].f.includes('river'), fort: !!(FORT && D && info(D)[target].f.includes('fort') && s.ctrl[target] === 'S' && ((s.siege || {})[target] || 0) < 2) };
+    return { target, att: s.battles[target], def: enemyUnits(s, target, 'A'), air: [], round: 0, over: false, result: null, attSide: 'A', mtn: !!D && info(D)[target].f.includes('mtn'), river: !!D && info(D)[target].f.includes('river'), fort: !!(FORT && D && info(D)[target].f.includes('fort') && s.ctrl[target] === 'S' && ((s.siege || {})[target] || 0) < 2) };
   }
   function applyHits(units, hits) {
     let taken = 0;
@@ -173,7 +178,7 @@
   }
   function rollRound(s, b) {
     b.round++;
-    const bonus = (b.river && b.round === 1 ? 1 : 0) + (b.fort ? FORT : 0); // river line: +1 in round 1. Fortress city: +1 every round
+    const bonus = (b.river && b.round === 1 ? 1 : 0) + (b.fort ? FORT : 0) + (b.mtn ? 1 : 0); // river line: +1 in round 1. Fortress city: +1 every round
     const roll = (us, mode) => us.filter((u) => u.steps > 0).map((u) => { const r = d6(), need = val(s, u, mode) + (mode === 'd' && !TYPES[u.type].air ? bonus : 0); return { type: u.type, r, need, hit: r <= need }; });
     const aR = roll(b.att.concat(b.air.map((x) => x.u)), 'a'), dR = roll(b.def, 'd');
     const aHits = aR.filter((x) => x.hit).length, dHits = dR.filter((x) => x.hit).length;
@@ -233,7 +238,7 @@
     for (const n of [...net].sort((a, b) => depth[a] - depth[b])) { dist[n] = 0; root[n] = n; lineOf[n] = ZONE[n] || HOME[n] || s.rail[n]; q2.push(n); }
     while (q2.length) { const t = q2.shift(); for (const n of nbrs(D, t)) if (s.ctrl[n] === 'A' && dist[n] === undefined) { dist[n] = dist[t] + 1; root[n] = root[t]; lineOf[n] = ZONE[n] || HOME[n] || lineOf[t]; q2.push(n); } }
     const R = weather(s.turn) === 'mud' ? REACH - 1 : REACH, level = {};
-    for (const n in s.ctrl) if (s.ctrl[n] === 'A') level[n] = dist[n] === undefined ? 'out' : dist[n] <= R ? 'full' : dist[n] === R + 1 ? 'strained' : 'out';
+    for (const n in s.ctrl) if (s.ctrl[n] === 'A') { const r = info(D)[n].f.includes('mtn') ? R - 1 : R; level[n] = dist[n] === undefined ? 'out' : dist[n] <= r ? 'full' : dist[n] === r + 1 ? 'strained' : 'out'; } // pack animals: supply reaches one territory less into the mountains
     return { net, depth, dist, root, lineOf, level, range: R };
   }
   // what a territory's supply would be if the Axis took it now
@@ -241,7 +246,8 @@
     info = info || supplyInfo(s, D);
     if (s.ctrl[n] === 'A') return info.level[n];
     let d = Infinity; for (const x of nbrs(D, n)) if (s.ctrl[x] === 'A' && info.dist[x] !== undefined) d = Math.min(d, info.dist[x] + 1);
-    return d <= info.range ? 'full' : d === info.range + 1 ? 'strained' : 'out';
+    const r = terr(D, n).f.includes('mtn') ? info.range - 1 : info.range;
+    return d <= r ? 'full' : d === r + 1 ? 'strained' : 'out';
   }
   const lootState = (s, D, n) => (info(D)[n].o !== 'S' ? null : s.loot[n] === undefined ? 'fresh' : s.turn - s.loot[n] <= FORAGE_TURNS ? 'active' : 'spent');
   const lootLeft = (s, n) => FORAGE_TURNS - (s.turn - s.loot[n]) + 1;
@@ -483,7 +489,7 @@
     const plan = (T, sup, allout) => {
       const force = [];
       for (const n of nbrs(D, T)) {
-        if (s.ctrl[n] !== 'S' || !sup.has(n)) continue;
+        if (s.ctrl[n] !== 'S' || !sup.has(n) || passShut(s, n, T)) continue;
         const us = s.units[n].filter((u) => !u.acted && !u.oos && u.steps > 0), rifles = us.filter((u) => !TYPES[u.type].armor), mech = us.filter((u) => TYPES[u.type].armor);
         let keep = winter || allout ? 1 : Math.max(1, Math.ceil(rifles.length / 2)); if (isObj(D, n)) keep = Math.max(keep, 3); if (info(D)[n].f.includes('fort')) keep = Math.max(keep, FORT_KEEP);
         let send = mech.concat(rifles.slice(0, Math.max(0, rifles.length - keep)));
@@ -525,7 +531,7 @@
         continue;
       }
       const att = best.force.map(([u, from]) => { s.units[from].splice(s.units[from].indexOf(u), 1); u.from = from; u.acted = true; return u; });
-      const b = { target: T, att, def: s.units[T].filter((u) => sideOf(u) === 'A'), air: [], round: 0, attSide: 'S', river: info(D)[T].f.includes('river') };
+      const b = { target: T, att, def: s.units[T].filter((u) => sideOf(u) === 'A'), air: [], round: 0, attSide: 'S', mtn: info(D)[T].f.includes('mtn'), river: info(D)[T].f.includes('river') };
       const before = ground(b.def).reduce((a, u) => a + u.steps, 0), n0 = att.length;
       while (!b.over && b.round < 3) rollRound(s, b);
       const stepsLost = before - ground(b.def).reduce((a, u) => a + u.steps, 0), dead = att.filter((u) => u.steps <= 0).length;
@@ -823,6 +829,6 @@
     if (fixed) { report.arrivals.push(fixed + ' damaged piece' + (fixed > 1 ? 's' : '') + ' repaired'); t.repaired += fixed; }
     t.fx = t.fx.filter((f) => f.until >= s.turn);
   }
-  const api = { OIL, DEPOT_CAP, WELLS, depotOf, fuelAt, fuelParts, fuelPlan, sovDry, wellsLocal, WELL_HOME, FOG, sight, intel, reconAt, setRecon, reconOK, RECON_R, sovTotal, TYPES, ORDER, FIN_OK, newGame, nbrs, sideOf, ground, enemyUnits, val, blocked, movable, move, snapshot, restore, airInRange, startBattle, rollRound, endBattle, nextPhase, supplied, pockets, sovietPhase, newTurn, dateOf, objectives, victory, partisanChance, weather, frontDist, supplyInfo, migrate, forecast, lootState, lootLeft, linePlan, defaultAlloc, supplyStatus, setAlloc, setPriority, signOff, LINES, ZONE, HOME, STOCK_CAP, STOCK_RATE, PROD, PLINES, HIST, AGENDA, minister, speer, costOf, industry, labourBonus, budgetLeft, poolNow, fuelIncome, meetingDue, eta, openMeeting, todtAlloc, pipeOptions, pipeAction, agendaChoose, closeMeeting, powTrains, MAN, fuelCost, FUEL_IN, WEAR_MAX, setRng: (f) => (rng = f) };
+  const api = { passShut, OIL, DEPOT_CAP, WELLS, depotOf, fuelAt, fuelParts, fuelPlan, sovDry, wellsLocal, WELL_HOME, FOG, sight, intel, reconAt, setRecon, reconOK, RECON_R, sovTotal, TYPES, ORDER, FIN_OK, newGame, nbrs, sideOf, ground, enemyUnits, val, blocked, movable, move, snapshot, restore, airInRange, startBattle, rollRound, endBattle, nextPhase, supplied, pockets, sovietPhase, newTurn, dateOf, objectives, victory, partisanChance, weather, frontDist, supplyInfo, migrate, forecast, lootState, lootLeft, linePlan, defaultAlloc, supplyStatus, setAlloc, setPriority, signOff, LINES, ZONE, HOME, STOCK_CAP, STOCK_RATE, PROD, PLINES, HIST, AGENDA, minister, speer, costOf, industry, labourBonus, budgetLeft, poolNow, fuelIncome, meetingDue, eta, openMeeting, todtAlloc, pipeOptions, pipeAction, agendaChoose, closeMeeting, powTrains, MAN, fuelCost, FUEL_IN, WEAR_MAX, setRng: (f) => (rng = f) };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Game = api;
 })(typeof window !== 'undefined' ? window : globalThis);

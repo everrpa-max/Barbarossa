@@ -1,8 +1,9 @@
 import fs from 'fs'; import {SETUP} from './setup.mjs';
 const here=new URL('.',import.meta.url).pathname;
 const m=JSON.parse(fs.readFileSync(here+'map.json'));
+const MTN=['Sukhumi','Tbilisi','Batumi','Yerevan'];
 const RIVER=['Riga','Daugavpils','Polotsk','Vitebsk','Mogilev','Kiev','Cherkassy','Dnepropetrovsk','Zaporozhye'];
-const T=m.terr.map(t=>({n:t.name,o:t.owner,f:t.flags.concat(RIVER.includes(t.name)?['river']:[],['Moscow','Leningrad'].includes(t.name)?['fort']:[]),xy:t.xy,d:t.mp.map(poly=>poly.map(r=>'M'+r.map(p=>p.join(',')).join('L')+'Z').join('')).join(''),u:SETUP[t.name]||null}));
+const T=m.terr.map(t=>({n:t.name,o:t.owner,f:t.flags.concat(MTN.includes(t.name)?['mtn']:[],RIVER.includes(t.name)?['river']:[],['Moscow','Leningrad'].includes(t.name)?['fort']:[]),xy:t.xy,d:t.mp.map(poly=>poly.map(r=>'M'+r.map(p=>p.join(',')).join('L')+'Z').join('')).join(''),u:SETUP[t.name]||null}));
 import {createRequire} from 'module'; const G=createRequire(import.meta.url)('./game.js');
 // army group boundaries: the borders shared by neighbouring territories that sit on different rail lines
 const zoneOf=n=>G.ZONE[n]||G.HOME[n]; const edges={};

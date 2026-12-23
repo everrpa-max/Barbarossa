@@ -1204,9 +1204,10 @@ window.D={"W":900,"H":1220,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[14
     }
     h += '<h3>In the pipeline</h3>';
     { const ev = t.orders.map((o) => ({ at: o.arrive, k: o.k })); for (const k of ['pz', 'inf', 'air']) if (t.builds[k] && G.eta(S, k)) ev.push({ at: G.eta(S, k), k });
-      if (ev.length) { const span = Math.max(8, ...ev.map((e) => e.at - S.turn)), W2 = 330, x = (turn) => 12 + (W2 - 24) * (turn - S.turn) / span, KC = { pz: '#3f4a52', inf: '#6f7a52', air: '#3f5f86', rep: '#8d8676', rail: '#7a4fa3', depot: '#8a5a2b', fuel: '#b98f1f' }, KN = { pz: 'Pz', inf: 'Inf', air: 'Air', rep: 'Rep', rail: 'Rail', depot: 'Dep', fuel: 'Fuel' }, at = {};
-        let g = '<svg class="tl" viewBox="0 0 ' + W2 + ' 74" role="img" aria-label="Timeline of what arrives when"><line class="ax" x1="12" x2="' + (W2 - 12) + '" y1="52" y2="52"/>';
-        for (let k = 0; k <= span; k += 2) g += '<line class="tk" x1="' + x(S.turn + k) + '" x2="' + x(S.turn + k) + '" y1="8" y2="56"/><text x="' + x(S.turn + k) + '" y="68" text-anchor="' + (k ? (k + 2 > span ? 'end' : 'middle') : 'start') + '">' + (k ? d(S.turn + k) : 'Today') + '</text>';
+      if (ev.length) { // a pipe: orders enter on the left and come out at the front on the right
+        const span = Math.max(8, ...ev.map((e) => e.at - S.turn)), W2 = 330, x = (turn) => W2 - 30 - (W2 - 46) * (turn - S.turn) / span, KC = { pz: '#3f4a52', inf: '#6f7a52', air: '#3f5f86', rep: '#8d8676', rail: '#7a4fa3', depot: '#8a5a2b', fuel: '#b98f1f' }, KN = { pz: 'Pz', inf: 'Inf', air: 'Air', rep: 'Rep', rail: 'Rail', depot: 'Dep', fuel: 'Fuel' }, at = {};
+        let g = '<svg class="tl" viewBox="0 0 ' + W2 + ' 74" role="img" aria-label="Pipeline: weeks until each delivery reaches the front"><line class="ax" x1="12" x2="' + (W2 - 16) + '" y1="52" y2="52"/><path d="M' + (W2 - 16) + ' 47l9 5l-9 5z" fill="#20262b"/>';
+        for (let k = 0; k <= span; k += 2) g += '<line class="tk" x1="' + x(S.turn + k) + '" x2="' + x(S.turn + k) + '" y1="8" y2="56"/><text x="' + x(S.turn + k) + '" y="68" text-anchor="middle">' + (k ? k * 2 + ' wk' : 'Front') + '</text>';
         for (const e of ev.sort((a, b) => a.at - b.at)) { const n = at[e.at] = (at[e.at] || 0) + 1, cx = x(e.at), cy = 52 - n * 13 + 3; g += '<rect x="' + (cx - 13) + '" y="' + (cy - 6) + '" width="26" height="11" fill="' + (KC[e.k] || '#20262b') + '"/><text class="lbl" x="' + cx + '" y="' + (cy + 2.5) + '" text-anchor="middle" style="fill:#fff">' + (KN[e.k] || e.k) + '</text>'; }
         h += g + '</svg>'; } }
     h += '<ul class="plain pipe">';

@@ -20,8 +20,8 @@
   const SURRENDER = 0.67;
   const TUNE = typeof process !== 'undefined' && process.env && process.env.BARB ? JSON.parse(process.env.BARB) : {};
   const tn = (k, d) => (TUNE[k] === undefined ? d : TUNE[k]);
-  const OIL = tn('OIL', 1), FUEL_START = tn('FUEL_START', OIL ? 80 : 60), FUEL_IN = tn('FUEL_IN', 14), FUEL_CAP = tn('FUEL_CAP', OIL ? 250 : 80), DEPOT_CAP = tn('DEPOT_CAP', 16), DEPOT_START = tn('DEPOT_START', 10), LIFT = tn('LIFT', 0.4), PLOESTI = tn('PLOESTI', 4), RAID = tn('RAID', 2), SOV_OIL_LAG = tn('SOV_OIL_LAG', 4),
-    WELLS = { Maikop: { n: 1, after: 6 }, Grozny: { n: 2, after: 6 }, Baku: { n: 4, after: 8 } }, // wrecked wells: nothing for months, then a trickle
+  const OIL = tn('OIL', 1), FUEL_START = tn('FUEL_START', OIL ? 80 : 60), FUEL_IN = tn('FUEL_IN', 14), FUEL_CAP = tn('FUEL_CAP', OIL ? 250 : 80), DEPOT_CAP = tn('DEPOT_CAP', 16), DEPOT_START = tn('DEPOT_START', 10), LIFT = tn('LIFT', 0.4), PLOESTI = tn('PLOESTI', 4), RAID = tn('RAID', 2), SOV_OIL_LAG = tn('SOV_OIL_LAG', 12), SOV_OIL_END = tn('SOV_OIL_END', 26), WELL_HOME = tn('WELL_HOME', 26),
+    WELLS = { Maikop: { n: 1, after: 12 }, Grozny: { n: 2, after: 12 }, Baku: { n: 4, after: 16 } }, // wrecked wells: nothing for half a year, then fuel for the troops on the spot; none reaches the Reich for a year, and then only by tanker from Batumi
     WEAR_MAX = tn('WEAR_MAX', 10), WEAR_REST = 3, FORAGE_TURNS = 2;
   const REACH = tn('REACH', 2), CONV = tn('CONV', 1), LUNGE = tn('LUNGE', 0), OOS_NOATT = tn('OOS_NOATT', 1);
   const FORT_HOLD = tn('FORT_HOLD', 1), FOG = tn('FOG', 1), HEAVY = tn('HEAVY', 1), RECON_R = tn('RECON_R', 3), FHO0 = tn('FHO0', 0.58);
@@ -87,7 +87,6 @@
     let v = T[mode];
     if (!T.air && u.steps < T.steps) v -= 1;
     if (u.hvy && mode === 'd') v += 1;
-    if (T.side === 'S' && T.armor && mode === 'a' && sovDry(s)) v -= 1; // no fuel from Baku
     if (u.oos) v -= 1;
     else if (u.strained && mode === 'a') v -= 1; // beyond comfortable reach of the railhead
     if (T.side === 'S' && s.turn === 1) v -= 1; // surprise
@@ -345,7 +344,10 @@
   function sovietPhase(s, D) {
     const log = [];
     s._adj = (n) => nbrs(D, n);
-    if (OIL) { if (s.ctrl.Baku !== 'S') s.bakuLost = s.bakuLost || s.turn; else delete s.bakuLost; if (s.bakuLost && s.turn - s.bakuLost === SOV_OIL_LAG) log.push({ k: 'sov', text: 'Baku is lost and the stocks are gone: Soviet tank armies are short of fuel. No new mechanized pieces, and those in the field attack at \u22121.' }); }
+    if (OIL) { const was = sovDry(s);
+      if (s.ctrl.Baku !== 'S') s.bakuLost = s.bakuLost || s.turn; else delete s.bakuLost;
+      if (s.ctrl.Stalingrad === 'A' && s.ctrl.Astrakhan === 'A') s.volgaCut = s.volgaCut || s.turn; else delete s.volgaCut;
+      const now = sovDry(s); if (now > was) log.push({ k: 'sov', text: now === 2 ? 'A year without Baku: Soviet fuel stocks are gone. No new mechanized pieces will form.' : 'Soviet fuel is running short' + (s.bakuLost ? ' without Baku' : ' with the Volga closed to Baku\u2019s oil') + ': new mechanized pieces form at half the rate.' }); }
     s.siege = s.siege || {}; for (const t of D.T) if (t.f.includes('fort') && t.n !== 'Leningrad') s.siege[t.n] = s.ctrl[t.n] === 'S' && nbrs(D, t.n).every((x) => s.ctrl[x] === 'A') ? (s.siege[t.n] || 0) + 1 : 0; // turns fully encircled
     for (const n in s.units) for (const u of s.units[n]) delete u.acted;
     const cnt = (comp) => comp.reduce((a, t) => a + s.units[t].filter((u) => sideOf(u) === 'S').length, 0);
@@ -415,7 +417,7 @@
   const isObj = (D, n) => info(D)[n].f.includes('obj');
   // new armies form one line back from the front, weighted toward the objectives still in Soviet hands
   function sovietReinforce(s, D, log) {
-    const arr = sovArrivals(s.turn).filter((t) => !(t === 'S_mech' && sovDry(s))); if (!arr.length) return;
+    const arr = sovArrivals(s.turn).filter((t) => !(t === 'S_mech' && (sovDry(s) === 2 || (sovDry(s) === 1 && s.turn % 4)))); if (!arr.length) return;
     const sup = supplied(s, D, 'S'), fd = frontDist(s, D);
     let cand = Object.keys(s.ctrl).filter((n) => s.ctrl[n] === 'S' && sup.has(n) && fd[n] >= 2);
     if (!cand.length) cand = Object.keys(s.ctrl).filter((n) => s.ctrl[n] === 'S' && sup.has(n));
@@ -688,12 +690,14 @@
   const fxSum = (s, k) => s.todt.fx.filter((f) => f.k === k && f.until >= s.turn).reduce((a, f) => a + f.n, 0);
   const powTrains = (s) => (s.todt.pow.policy === 'feed' ? Math.ceil(s.todt.pow.held / 4) : 0);
   const poolNow = (s) => Math.max(0, Math.floor((s.pool + (s.todt ? fxSum(s, 'trains') : 0)) * (weather(s.turn) === 'winter' ? WINTER_RAIL : 1)) - (s.todt ? powTrains(s) : 0)); // German locomotives froze in the Russian winter
-  const sovDry = (s) => !!(OIL && s.bakuLost && s.turn - s.bakuLost >= SOV_OIL_LAG);
+  // 0 none, 1 mechanized arrivals halved, 2 stopped. Losing Baku bites after half a year and fully after a year; closing the Volga (Stalingrad and Astrakhan) only ever halves
+  const sovDry = (s) => { if (!OIL) return 0; const lost = s.bakuLost ? s.turn - s.bakuLost : -1, cut = s.volgaCut ? s.turn - s.volgaCut : -1; return lost >= SOV_OIL_END ? 2 : lost >= SOV_OIL_LAG || cut >= SOV_OIL_LAG ? 1 : 0; };
+  const wellsLocal = (s) => { let n = 0; for (const k in WELLS) if (s.wells && s.wells[k] && s.turn - s.wells[k] >= WELLS[k].after) n += WELLS[k].n; return n; };
   // Reich fuel income: what the ministry allots to the East, Ploesti (less while Soviet bombers fly from Crimea), and captured wells once repaired
   function fuelParts(s) {
     if (!OIL) return { alloc: s.todt ? FUEL_BASE + FUEL_PER * s.todt.alloc.fuel : FUEL_IN, ploesti: 0, raid: 0, wells: 0, fx: s.todt ? fxSum(s, 'fuel') : 0 };
     const held = s.ctrl.Ploesti === 'A', raid = held && s.ctrl.Crimea === 'S' ? RAID : 0;
-    let wells = 0; for (const n in WELLS) if (s.wells && s.wells[n] && s.turn - s.wells[n] >= WELLS[n].after) wells += WELLS[n].n;
+    let wells = 0; if (s.ctrl.Batumi === 'A') for (const n in WELLS) if (s.wells && s.wells[n] && s.turn - s.wells[n] >= WELL_HOME) wells += WELLS[n].n;
     return { alloc: FUEL_PER * (s.todt ? s.todt.alloc.fuel : HIST.fuel), ploesti: held ? PLOESTI : 0, raid, wells, fx: s.todt ? fxSum(s, 'fuel') : 0 };
   }
   const fuelIncome = (s) => { const p = fuelParts(s); return p.alloc + p.ploesti - p.raid + p.wells + p.fx; };
@@ -710,6 +714,7 @@
     const plan = fuelPlan(s, D), sent = {};
     const order = Object.keys(LINES).sort((a, b) => (b === s.prio) - (a === s.prio) || plan[b].want - plan[a].want);
     for (const k of order) { const p = plan[k]; const n = Math.max(0, Math.min(p.lift, DEPOT_CAP - p.have, s.prio === k ? p.lift : p.want, s.fuel)); s.depot[k] = p.have + n; s.fuel -= n; sent[k] = n; }
+    const loc = wellsLocal(s); if (loc) { const n = Math.min(loc, DEPOT_CAP - s.depot.K); s.depot.K += n; sent.K = (sent.K || 0) + n; } // captured wells fuel the Caucasus front directly
     s.fuelSent = sent;
   }
   const meetingDue = (s) => !!s.todt && s.turn % 2 === 0 && s.todt.last !== s.turn;
@@ -818,6 +823,6 @@
     if (fixed) { report.arrivals.push(fixed + ' damaged piece' + (fixed > 1 ? 's' : '') + ' repaired'); t.repaired += fixed; }
     t.fx = t.fx.filter((f) => f.until >= s.turn);
   }
-  const api = { OIL, DEPOT_CAP, WELLS, depotOf, fuelAt, fuelParts, fuelPlan, sovDry, FOG, sight, intel, reconAt, setRecon, reconOK, RECON_R, sovTotal, TYPES, ORDER, FIN_OK, newGame, nbrs, sideOf, ground, enemyUnits, val, blocked, movable, move, snapshot, restore, airInRange, startBattle, rollRound, endBattle, nextPhase, supplied, pockets, sovietPhase, newTurn, dateOf, objectives, victory, partisanChance, weather, frontDist, supplyInfo, migrate, forecast, lootState, lootLeft, linePlan, defaultAlloc, supplyStatus, setAlloc, setPriority, signOff, LINES, ZONE, HOME, STOCK_CAP, STOCK_RATE, PROD, PLINES, HIST, AGENDA, minister, speer, costOf, industry, labourBonus, budgetLeft, poolNow, fuelIncome, meetingDue, eta, openMeeting, todtAlloc, pipeOptions, pipeAction, agendaChoose, closeMeeting, powTrains, MAN, fuelCost, FUEL_IN, WEAR_MAX, setRng: (f) => (rng = f) };
+  const api = { OIL, DEPOT_CAP, WELLS, depotOf, fuelAt, fuelParts, fuelPlan, sovDry, wellsLocal, WELL_HOME, FOG, sight, intel, reconAt, setRecon, reconOK, RECON_R, sovTotal, TYPES, ORDER, FIN_OK, newGame, nbrs, sideOf, ground, enemyUnits, val, blocked, movable, move, snapshot, restore, airInRange, startBattle, rollRound, endBattle, nextPhase, supplied, pockets, sovietPhase, newTurn, dateOf, objectives, victory, partisanChance, weather, frontDist, supplyInfo, migrate, forecast, lootState, lootLeft, linePlan, defaultAlloc, supplyStatus, setAlloc, setPriority, signOff, LINES, ZONE, HOME, STOCK_CAP, STOCK_RATE, PROD, PLINES, HIST, AGENDA, minister, speer, costOf, industry, labourBonus, budgetLeft, poolNow, fuelIncome, meetingDue, eta, openMeeting, todtAlloc, pipeOptions, pipeAction, agendaChoose, closeMeeting, powTrains, MAN, fuelCost, FUEL_IN, WEAR_MAX, setRng: (f) => (rng = f) };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Game = api;
 })(typeof window !== 'undefined' ? window : globalThis);

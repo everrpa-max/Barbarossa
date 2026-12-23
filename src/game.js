@@ -15,7 +15,7 @@
   };
   const ORDER = ['G_pz', 'G_inf', 'G_air', 'F_inf', 'R_inf', 'I_inf', 'H_mob', 'S_hvy', 'S_mech', 'S_fe', 'S_rifle'];
   const SETUP_MAP = { i: 'G_inf', a: 'G_pz', r: 'R_inf', f: 'F_inf', h: 'H_mob', air: 'G_air' };
-  const LATE = ['Iasi', 'Galati', 'Hungary', 'Helsinki', 'Finnish Karelia', 'Kajaani']; // fronts that open on turn 2
+  const LATE = ['Iasi', 'Galati', 'Bucharest', 'Hungary', 'Helsinki', 'Finnish Karelia', 'Kajaani']; // fronts that open on turn 2
   const FIN_OK = ['Helsinki', 'Finnish Karelia', 'Kajaani', 'Vyborg', 'Petrozavodsk', 'Medvezhyegorsk'];
   const SURRENDER = 0.67;
   const TUNE = typeof process !== 'undefined' && process.env && process.env.BARB ? JSON.parse(process.env.BARB) : {};
@@ -26,13 +26,13 @@
   const FORT = tn('FORT', 1), DEPTH = tn('DEPTH', 1), FLANK = tn('FLANK', 1), RETREAT_FROM = tn('RETREAT_FROM', 4), SOV_LATE = tn('SOV_LATE', 4), SOV_SKILL = tn('SOV_SKILL', 1), MILITIA = tn('MILITIA', 4), PARTISANS = tn('PARTISANS', 1), WINTER_RAIL = tn('WINTER_RAIL', 0.7), ESCALATE = tn('ESCALATE', 1), LEASH = tn('LEASH', 1), SCREEN = tn('SCREEN', 1), FRONT = tn('FRONT', 0), FORT_KEEP = tn('FORT_KEEP', 5), SOV_DEF_FROM = tn('SOV_DEF_FROM', 99), STOCK_CAP = tn('STOCK_CAP', 12), STOCK_RATE = tn('STOCK_RATE', 4), MUD_ATT = tn('MUD_ATT', 0);
   // rail lines: every line draws on the one German pool of trains. Minor allies supply themselves only on their own soil
   const TRAINS = tn('TRAINS', 34), LINE_BASE = tn('LINE_BASE', 22), LINE_DROP = tn('LINE_DROP', 3), LINE_MIN = 4;
-  const LINES = { N: { name: 'North', pool: 1 }, C: { name: 'Centre', pool: 1 }, S: { name: 'South', pool: 1 } };
-  const HOME = { 'East Prussia': 'N', Suwalki: 'C', Warsaw: 'C', Siedlce: 'C', Lublin: 'S', Rzeszow: 'S', Hungary: 'S', Iasi: 'S', Galati: 'S', Helsinki: 'N', 'Finnish Karelia': 'N', Kajaani: 'N' }; // Romanian, Hungarian and Italian units count as German for supply, on the South line; Finns are exempt
+  const LINES = { N: { name: 'North', pool: 1 }, C: { name: 'Centre', pool: 1 }, S: { name: 'South', pool: 1 }, K: { name: 'Caucasus', pool: 1 } }; // the Caucasus hangs off one track through Rostov
+  const HOME = { 'East Prussia': 'N', Suwalki: 'C', Warsaw: 'C', Siedlce: 'C', Lublin: 'S', Rzeszow: 'S', Hungary: 'S', Iasi: 'S', Galati: 'S', Ploesti: 'S', Bucharest: 'S', Constanta: 'S', Helsinki: 'N', 'Finnish Karelia': 'N', Kajaani: 'N' }; // Romanian, Hungarian and Italian units count as German for supply, on the South line; Finns are exempt
   // historical arrivals until the production layer replaces the Axis side
   const AX_REINF = { 4: [['I_inf', 1, 'Iasi']] }; // allied arrivals; German ones come through the production pipeline
   const SOV_RIFLE = { 1: 4, 2: 8, 3: 8, 4: 7, 5: 7, 6: 7, 7: 1, 8: 1, 9: 3, 10: 3, 11: 3, 12: 3, 13: 3, 14: 3 }; // new armies at about 1.5 pieces each
   const sovArrivals = (turn) => { const out = []; const n = SOV_RIFLE[turn] === undefined ? SOV_LATE : SOV_RIFLE[turn]; for (let i = 0; i < n; i++) out.push('S_rifle'); if (turn >= 9 && turn <= 11) out.push('S_fe'); if (turn >= 8 && turn % 2 === 0) out.push('S_mech'); return out; };
-  const OBJ_W = { Moscow: 4, Leningrad: 3, Kiev: 2.5, Kharkov: 2, Rostov: 2, Smolensk: 1.5, Odessa: 1, Crimea: 1, Minsk: 1 };
+  const OBJ_W = { Moscow: 4, Leningrad: 3, Kiev: 2.5, Kharkov: 2, Rostov: 2, Stalingrad: 2, Baku: 2, Smolensk: 1.5, Odessa: 1, Crimea: 1, Minsk: 1 };
   const turnDate = (turn) => new Date(Date.UTC(1941, 5, 22 + 14 * (turn - 1)));
   function weather(turn) {
     const d = turnDate(turn), md = (d.getUTCMonth() + 1) * 100 + d.getUTCDate();
@@ -44,8 +44,9 @@
   // which army group's rail line feeds each Soviet territory: fixed by geography, so position alone decides who supplies a piece
   const ZONES = {
     N: ['Kaunas', 'Riga', 'Daugavpils', 'Tallinn', 'Pskov', 'Luga', 'Leningrad', 'Novgorod', 'Demyansk', 'Tikhvin', 'Vyborg', 'Petrozavodsk', 'Medvezhyegorsk', 'Belomorsk', 'Vologda'],
-    C: ['Vilnius', 'Grodno', 'Bialystok', 'Brest', 'Baranovichi', 'Minsk', 'Pinsk Marshes', 'Bobruisk', 'Polotsk', 'Vitebsk', 'Mogilev', 'Gomel', 'Smolensk', 'Roslavl', 'Velikiye Luki', 'Rzhev', 'Kalinin', 'Vyazma', 'Bryansk', 'Kaluga', 'Moscow', 'Tula', 'Orel', 'Yaroslavl', 'Vladimir'],
-    S: ['Lvov', 'Lutsk', 'Zhitomir', 'Vinnitsa', 'Kiev', 'Uman', 'Kishinev', 'Odessa', 'Chernigov', 'Konotop', 'Cherkassy', 'Poltava', 'Nikolaev', 'Dnepropetrovsk', 'Zaporozhye', 'Crimea', 'Kharkov', 'Kursk', 'Stalino', 'Rostov', 'Voronezh', 'Millerovo'],
+    C: ['Vilnius', 'Grodno', 'Bialystok', 'Brest', 'Baranovichi', 'Minsk', 'Pinsk Marshes', 'Bobruisk', 'Polotsk', 'Vitebsk', 'Mogilev', 'Gomel', 'Smolensk', 'Roslavl', 'Velikiye Luki', 'Rzhev', 'Kalinin', 'Vyazma', 'Bryansk', 'Kaluga', 'Moscow', 'Tula', 'Orel', 'Yaroslavl', 'Vladimir', 'Ryazan', 'Gorky', 'Tambov', 'Penza', 'Kuibyshev'],
+    S: ['Lvov', 'Lutsk', 'Zhitomir', 'Vinnitsa', 'Kiev', 'Uman', 'Kishinev', 'Odessa', 'Chernigov', 'Konotop', 'Cherkassy', 'Poltava', 'Nikolaev', 'Dnepropetrovsk', 'Zaporozhye', 'Crimea', 'Kharkov', 'Kursk', 'Stalino', 'Rostov', 'Voronezh', 'Millerovo', 'Borisoglebsk', 'Saratov', 'Kamyshin', 'Morozovsk', 'Stalingrad'],
+    K: ['Salsk', 'Elista', 'Astrakhan', 'Krasnodar', 'Maikop', 'Stavropol', 'Pyatigorsk', 'Grozny', 'Makhachkala', 'Sukhumi', 'Tbilisi', 'Batumi', 'Yerevan', 'Baku'],
   };
   const ZONE = {}; for (const k in ZONES) for (const n of ZONES[k]) ZONE[n] = k;
   let rng = Math.random;
@@ -443,7 +444,7 @@
     for (const n in s.ctrl) if (rng() < partisanChance(s, D, n)) { s.cutRail[n] = true; hit.push(n); }
     if (hit.length) log.push({ k: 'bad', text: 'Partisans cut the railway at ' + hit.join(', ') + '. No trains pass there this turn.' });
   }
-  const EDGE = ['Belomorsk', 'Vologda', 'Yaroslavl', 'Vladimir', 'Voronezh', 'Millerovo', 'Rostov'];
+  const EDGE = ['Belomorsk', 'Vologda', 'Gorky', 'Kuibyshev', 'Saratov', 'Astrakhan', 'Baku'];
   // the reserve beyond the map re-enters through any eastern edge territory, by force if it must
   function sovietReserve(s, D, log) {
     if (!DEPTH || !s.reserve || !s.reserve.length) return;

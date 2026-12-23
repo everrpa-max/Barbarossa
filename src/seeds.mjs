@@ -74,7 +74,6 @@ Germany|52.5|18.2|X
 Silesia|50.3|19.2|X
 Slovakia|49.0|19.8|X
 Yugoslavia|45.2|20.6|X
-Bucharest|44.3|25.3|X
 Sweden|60.0|17.0|X
 North Finland|67.5|26.0|X
 Kajaani|64.2|28.2|F
@@ -82,8 +81,50 @@ Medvezhyegorsk|63.1|34.6|S
 Belomorsk|64.6|35.0|S|src
 Vologda|59.4|39.6|S|src
 Arkhangelsk|64.8|40.5|X
-Kuban|45.3|39.2|X
-Caucasus|44.0|41.5|X
+Ploesti|45.3|25.4|R|src,oil
+Bucharest|44.2|26.2|R|src
+Constanta|44.3|28.5|R
+Ryazan|54.6|40.0|S
+Gorky|56.3|44.2|S|src
+Tambov|52.8|41.6|S
+Penza|53.3|45.0|S
+Kuibyshev|53.2|50.0|S|src
+Borisoglebsk|51.0|42.3|S
+Saratov|51.6|46.2|S|src
+Kamyshin|50.0|45.2|S
+Stalingrad|48.7|44.3|S|obj,src
+Morozovsk|48.4|42.0|S
+Salsk|46.5|41.7|S
+Elista|46.4|44.6|S
+Astrakhan|46.5|48.0|S
+Krasnodar|45.3|38.9|S
+Maikop|44.2|40.2|S|oil
+Stavropol|45.0|42.4|S
+Pyatigorsk|43.8|43.4|S
+Grozny|43.4|45.8|S|oil
+Makhachkala|42.6|47.6|S
+Sukhumi|42.9|41.4|S
+Tbilisi|41.8|44.9|S
+Batumi|41.5|42.2|S
+Yerevan|40.5|45.0|S
+Baku|40.5|49.4|S|obj,oil
+Banat|45.6|22.0|X
+Bulgaria|42.8|24.8|X
+Istanbul|40.8|28.8|X
+Ankara|39.8|33.0|X
+Sivas|39.8|37.5|X
+Erzurum|39.7|41.4|X
+Kars|40.2|42.6|X
+Tabriz|38.6|46.4|X
+Persia|37.6|50.5|X
+Krasnovodsk|40.2|54.0|X
+Guryev|47.3|52.2|X
+Uralsk|51.0|51.8|X
+Chkalov|53.4|53.2|X
+Ufa|55.2|52.6|X
+Kazan|55.8|49.6|X
+Kirov|58.6|47.5|X
+Kotlas|61.3|45.5|X
 `.trim().split('\n').map(l=>{const [name,lat,lon,owner,flags]=l.split('|');return {name,lat:+lat,lon:+lon,owner,flags:(flags||'').split(',').filter(Boolean)};});
 export const LAKES = { // rough outlines [lon,lat]
  Ladoga:[[31.0,59.95],[31.9,60.15],[32.8,60.4],[32.95,60.8],[32.6,61.15],[31.7,61.55],[30.7,61.7],[29.9,61.2],[30.1,60.7],[30.9,60.35]],
@@ -91,6 +132,8 @@ export const LAKES = { // rough outlines [lon,lat]
  Peipus:[[27.4,57.85],[28.1,57.9],[28.1,58.3],[27.6,58.6],[27.9,59.0],[27.2,59.0],[27.0,58.6],[27.3,58.2]],
 };
 export const RIVERS = {
+ Volga:[[34.3,56.25],[35.9,56.85],[38.8,58.05],[39.9,57.6],[40.9,57.75],[44.0,56.3],[47.3,56.1],[49.1,55.8],[48.4,54.3],[50.1,53.2],[47.8,52.0],[46.0,51.5],[45.4,50.1],[44.5,48.7],[46.0,48.0],[48.0,46.35]],
+ Don:[[38.3,53.9],[39.0,52.6],[39.3,51.6],[40.1,50.45],[41.2,49.9],[42.7,49.6],[43.5,48.7],[42.1,47.6],[40.6,47.4],[39.7,47.2]],
  Dnieper:[[33.7,55.6],[32.05,54.8],[30.4,54.5],[30.35,53.9],[30.05,53.1],[30.4,52.4],[30.55,51.2],[30.55,50.45],[31.5,49.75],[32.05,49.45],[33.4,49.07],[34.6,48.6],[35.05,48.45],[35.15,47.85],[34.4,47.57],[33.4,47.0],[32.6,46.63],[32.2,46.5]],
  Dvina:[[32.9,56.6],[31.2,55.9],[30.2,55.2],[28.8,55.5],[27.6,55.75],[26.5,55.9],[25.6,56.5],[24.6,56.75],[24.1,56.95],[24.03,57.05]],
 };

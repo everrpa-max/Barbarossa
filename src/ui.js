@@ -5,8 +5,8 @@
   const CC = { G: '#3f4a52', S: '#a3312a', R: '#8a6d1f', F: '#3f5f86', H: '#55702f', I: '#6b5b8a' };
   const WX = { clear: 'Clear', mud: 'Mud', frost: 'Frost', winter: 'Winter' };
   const WXNOTE = { mud: 'Mud season: panzers move 1 and cannot exploit.', winter: 'Deep winter: German attacks are at −1.', frost: 'The ground has frozen: movement is back to normal.', clear: 'The weather has cleared.' };
-  const KEY = 'barbarossa.save.v2';
-  const ZC = { N: '#2f6fb0', C: '#7a4fa3', S: '#8a5a2b' }; // rail line colours, kept apart from the green/amber/red of supply
+  const KEY = 'barbarossa.save.v3'; // v3: wider map
+  const ZC = { N: '#2f6fb0', C: '#7a4fa3', S: '#8a5a2b', K: '#2f7d74' }; // rail line colours, kept apart from the green/amber/red of supply
   const zoneOf = (n) => G.ZONE[n] || (by[n].o === 'F' ? null : G.HOME[n]);
   const OWN = { G: 'Germany', F: 'Finland', R: 'Romania', H: 'Hungary', S: 'Soviet Union' };
   const NS = 'http://www.w3.org/2000/svg', svg = document.getElementById('map');
@@ -44,8 +44,9 @@
   { // names for seas and neutral lands, and the map's title block
     const mid = (a, b, fx, fy) => [by[a].xy[0] + (by[b].xy[0] - by[a].xy[0]) * fx, by[a].xy[1] + (by[b].xy[1] - by[a].xy[1]) * fy];
     const sea = (txt, p, rot) => (el('text', { x: p[0], y: p[1], 'text-anchor': 'middle', class: 'sealab', transform: 'rotate(' + (rot || 0) + ' ' + p[0] + ' ' + p[1] + ')' }, gN).textContent = txt);
+    if (by.Baku && by.Astrakhan) sea('Caspian', [by.Baku.xy[0] + 62, (by.Baku.xy[1] + by.Astrakhan.xy[1]) / 2], 75);
     sea('Baltic Sea', mid('Sweden', 'Riga', 0.6, 0.72), -62); sea('Black Sea', [(by.Odessa.xy[0] + by.Crimea.xy[0]) / 2 - 10, Math.max(by.Odessa.xy[1], by.Crimea.xy[1]) + 52], 0);
-    for (const [n, txt] of [['Germany', 'German Reich'], ['Slovakia', 'Slovakia'], ['Sweden', 'Sweden'], ['Bucharest', 'Romania'], ['Kuban', 'Kuban'], ['Yugoslavia', 'Yugoslavia']]) if (by[n]) el('text', { x: by[n].xy[0], y: by[n].xy[1], 'text-anchor': 'middle', class: 'neut' }, gN).textContent = txt;
+    for (const [n, txt] of [['Germany', 'German Reich'], ['Slovakia', 'Slovakia'], ['Sweden', 'Sweden'], ['Yugoslavia', 'Yugoslavia'], ['Bulgaria', 'Bulgaria'], ['Ankara', 'Turkey'], ['Persia', 'Persia']]) if (by[n]) el('text', { x: by[n].xy[0], y: by[n].xy[1], 'text-anchor': 'middle', class: 'neut' }, gN).textContent = txt;
     const c = el('g', { class: 'cart', transform: 'translate(' + 14 + ',' + (D.H - 150) + ')', 'pointer-events': 'none' }, gN);
     el('rect', { width: 214, height: 132 }, c); el('rect', { x: 4, y: 4, width: 206, height: 124, fill: 'none', 'stroke-width': 0.5 }, c);
     el('text', { x: 107, y: 24, 'text-anchor': 'middle', class: 'c1' }, c).textContent = 'LAGE OST · 1 : 4 000 000';

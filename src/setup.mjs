@@ -9,4 +9,6 @@ export const SETUP = {
  'Kishinev':{i:2,a:1}, 'Odessa':{i:1}, 'Crimea':{i:1},
  'Uman':{i:1,a:1}, 'Cherkassy':{i:2,a:1}, 'Gomel':{i:3,a:1}, 'Vitebsk':{i:1}, 'Velikiye Luki':{i:1}, 'Moscow':{i:2,a:1},
  'Kharkov':{i:1}, 'Rostov':{i:1},
+ // the wider map: interior military districts and the Transcaucasus armies facing Turkey and Persia (rough guesses)
+ 'Bucharest':{r:1}, 'Gorky':{i:1}, 'Kuibyshev':{i:1}, 'Saratov':{i:1}, 'Stalingrad':{i:1}, 'Krasnodar':{i:1}, 'Grozny':{i:1}, 'Tbilisi':{i:2,a:1}, 'Yerevan':{i:1}, 'Batumi':{i:1}, 'Baku':{i:1},
 };

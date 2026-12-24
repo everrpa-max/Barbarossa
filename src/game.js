@@ -24,6 +24,7 @@
     WELLS = { Maikop: { n: 1, after: 12 }, Grozny: { n: 2, after: 12 }, Baku: { n: 4, after: 16 } }, // wrecked wells: nothing for half a year, then fuel for the troops on the spot; none reaches the Reich for a year, and then only by tanker from Batumi
     WEAR_MAX = tn('WEAR_MAX', 10), WEAR_REST = 3, FORAGE_TURNS = 2, FORAGE_GEO = tn('FORAGE_GEO', 1);
   const REACH = tn('REACH', 2), CONV = tn('CONV', 1), LUNGE = tn('LUNGE', 0), OOS_NOATT = tn('OOS_NOATT', 1);
+  const SIMPLE = tn('SIMPLE', 1); // no logistics step and no production choices: the meeting only reports the pipeline and asks about prisoners
   const FORT_HOLD = tn('FORT_HOLD', 1), FOG = tn('FOG', 1), HEAVY = tn('HEAVY', 1), RECON_R = tn('RECON_R', 3), FHO0 = tn('FHO0', 0.58);
   const FORT = tn('FORT', 1), DEPTH = tn('DEPTH', 1), FLANK = tn('FLANK', 1), RETREAT_FROM = tn('RETREAT_FROM', 4), SOV_LATE = tn('SOV_LATE', 4), SOV_SKILL = tn('SOV_SKILL', 1), MILITIA = tn('MILITIA', 4), PARTISANS = tn('PARTISANS', 1), WINTER_RAIL = tn('WINTER_RAIL', 0.7), ESCALATE = tn('ESCALATE', 1), LEASH = tn('LEASH', 1), SCREEN = tn('SCREEN', 1), FRONT = tn('FRONT', 0), FORT_KEEP = tn('FORT_KEEP', 5), SOV_DEF_FROM = tn('SOV_DEF_FROM', 99), STOCK_CAP = tn('STOCK_CAP', 12), STOCK_RATE = tn('STOCK_RATE', 4), MUD_ATT = tn('MUD_ATT', 0);
   // rail lines: every line draws on the one German pool of trains. Minor allies supply themselves only on their own soil
@@ -628,9 +629,9 @@
   }
   const reconAt = (s, n) => { const air = s.units[n].filter((u) => TYPES[u.type].air && !u.frozen && !u.oos && !u.rebased); return { n: air.filter((u) => u.recon).length, max: air.length }; };
   function setRecon(s, n, d) { // committed with the logistics plan: an aircraft watching the roads supports no battle this turn
-    if (s.phase !== 'logistics' || s.ctrl[n] !== 'A') return;
+    if (s.ctrl[n] !== 'A' || !(s.phase === 'logistics' || (SIMPLE && s.phase === 'move1' && d > 0))) return; // once sent they stay out for the turn
     const air = s.units[n].filter((u) => TYPES[u.type].air && !u.frozen && !u.oos && !u.rebased);
-    if (d > 0) { const u = air.find((x) => !x.recon); if (u) u.recon = true; } else { const u = air.find((x) => x.recon); if (u) delete u.recon; }
+    if (d > 0) { const u = air.find((x) => !x.recon && !x.used); if (u) u.recon = true; } else { const u = air.find((x) => x.recon); if (u) delete u.recon; }
   }
   // Foreign Armies East revises its count of the Red Army at each monthly meeting, from what was true a month before, and still short of it
   function fhoRevise(s) { const f = Math.min(0.9, 0.6 + 0.03 * (s.turn / 2)), t = sovTotal(s); s.fho = { est: Math.round(f * s.fho.truth), prev: s.fho.est, truth: t, at: s.turn }; }
@@ -745,7 +746,7 @@
       const live = Object.keys(AGENDA).filter((id) => !t.done[id] && !(id === 'pow' && !t.pow.seen && s.turn + 2 <= AGENDA.pow.to) && s.turn >= AGENDA[id].from && s.turn <= AGENDA[id].to);
       const must = live.filter((id) => s.turn + 2 > AGENDA[id].to), rest = live.filter((id) => !must.includes(id));
       const pick = must.slice(0, 2); if (pick.length < 1 && rest.length) pick.push(rest[Math.floor(rng() * rest.length)]);
-      t.agenda = {}; for (const id of pick) t.agenda[id] = null;
+      t.agenda = {}; if (!SIMPLE) for (const id of pick) t.agenda[id] = null;
     }
     t.open = emergency ? 'emergency' : 'regular'; t.before = Object.assign({}, t.alloc); t.spent = 0;
     return t;
@@ -838,6 +839,6 @@
     if (fixed) { report.arrivals.push(fixed + ' damaged piece' + (fixed > 1 ? 's' : '') + ' repaired'); t.repaired += fixed; }
     t.fx = t.fx.filter((f) => f.until >= s.turn);
   }
-  const api = { forageTurns, passShut, OIL, DEPOT_CAP, WELLS, depotOf, fuelAt, fuelParts, fuelPlan, sovDry, wellsLocal, WELL_HOME, FOG, sight, intel, reconAt, setRecon, reconOK, RECON_R, sovTotal, TYPES, ORDER, FIN_OK, newGame, nbrs, sideOf, ground, enemyUnits, val, blocked, movable, move, snapshot, restore, airInRange, startBattle, rollRound, endBattle, nextPhase, supplied, pockets, sovietPhase, newTurn, dateOf, objectives, victory, partisanChance, weather, frontDist, supplyInfo, migrate, forecast, lootState, lootLeft, linePlan, defaultAlloc, supplyStatus, setAlloc, setPriority, signOff, LINES, ZONE, HOME, STOCK_CAP, STOCK_RATE, PROD, PLINES, HIST, AGENDA, minister, speer, costOf, industry, labourBonus, budgetLeft, poolNow, fuelIncome, meetingDue, eta, openMeeting, todtAlloc, pipeOptions, pipeAction, agendaChoose, closeMeeting, powTrains, MAN, fuelCost, FUEL_IN, WEAR_MAX, setRng: (f) => (rng = f) };
+  const api = { SIMPLE, forageTurns, passShut, OIL, DEPOT_CAP, WELLS, depotOf, fuelAt, fuelParts, fuelPlan, sovDry, wellsLocal, WELL_HOME, FOG, sight, intel, reconAt, setRecon, reconOK, RECON_R, sovTotal, TYPES, ORDER, FIN_OK, newGame, nbrs, sideOf, ground, enemyUnits, val, blocked, movable, move, snapshot, restore, airInRange, startBattle, rollRound, endBattle, nextPhase, supplied, pockets, sovietPhase, newTurn, dateOf, objectives, victory, partisanChance, weather, frontDist, supplyInfo, migrate, forecast, lootState, lootLeft, linePlan, defaultAlloc, supplyStatus, setAlloc, setPriority, signOff, LINES, ZONE, HOME, STOCK_CAP, STOCK_RATE, PROD, PLINES, HIST, AGENDA, minister, speer, costOf, industry, labourBonus, budgetLeft, poolNow, fuelIncome, meetingDue, eta, openMeeting, todtAlloc, pipeOptions, pipeAction, agendaChoose, closeMeeting, powTrains, MAN, fuelCost, FUEL_IN, WEAR_MAX, setRng: (f) => (rng = f) };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Game = api;
 })(typeof window !== 'undefined' ? window : globalThis);

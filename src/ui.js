@@ -221,7 +221,7 @@
   function sheet() {
     const box = $('sheet');
     const sup = G.supplyInfo(S, D);
-    if (!sel && S.phase === 'logistics') { box.innerHTML = report(); return; }
+    if (!sel && S.phase === 'logistics' && !G.SIMPLE) { box.innerHTML = report(); return; }
     if (!sel) { box.innerHTML = '<h2>Turn ' + S.turn + '</h2><p>Tap one of your territories, choose units, then tap a highlighted neighbour. Yellow is a move, red is an attack. Bright counters can still move; faded ones are done.</p>' + situation() + '<p class="hint">A bar under a counter means supply trouble: <b class="k s">amber</b> strained (attack −1, no exploitation), <b class="k o">red</b> out of supply. Supply follows your pieces as they move: a panzer that outruns it stops and fights weaker at once. When you pick units, a dot on each target shows the supply you would have there. A red ✕ is a rail line cut by partisans; a piece left in a captured territory prevents that. Signs over a name: ' + icHtml('food', FOODC.fresh) + ' food your infantry could live off, with the number of turns it lasts (' + icHtml('food', FOODC.active) + ' amber once they are eating it; no sign means nothing to take) · ' + icHtml('mtn') + ' mountains · ' + icHtml('snow') + ' passes snowed in · ' + icHtml('river') + ' river line · ' + icHtml('marsh') + ' marsh · ' + icHtml('fort') + ' fortress city · ' + icHtml('oil') + ' oilfield. Tap any territory for what each does.</p>' + nextBtn() + '<button type="button" class="link" id="newgame">' + (wipe ? 'Tap again to erase this game and restart' : 'Start a new game') + '</button>'; return; }
     wipe = false;
     const fgS = fogged(sel);
@@ -313,7 +313,9 @@
   }
   $('card').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
-    if (b.id === 'snext') { $('modal').hidden = true; const rpt = G.newTurn(S, D); undo = []; select(null); const msg = (rpt.changed ? WXNOTE[rpt.weather] + ' ' : '') + (rpt.arrivals.length ? 'Reinforcements: ' + rpt.arrivals.join(', ') + '. ' : '') + (rpt.converted ? 'Rail regauged in ' + rpt.converted + ' territor' + (rpt.converted > 1 ? 'ies' : 'y') + '. ' : '') + (rpt.worn ? rpt.worn + ' panzer piece' + (rpt.worn > 1 ? 's' : '') + ' worn down a step.' : ''); if (msg) toast(msg); if (G.meetingDue(S)) startMeeting(false); else autoSign(); return; }
+    if (b.dataset.rail) { const at = G.detrain(S, D, b.dataset.rail); if (at) toast('Infantry detrained at ' + at + '.'); save2(); return afterArrivals(); }
+    if (b.id === 'railok') { for (const f of G.freshInf(S)) delete f.u.fresh; save2(); return afterArrivals(); }
+    if (b.id === 'snext') { $('modal').hidden = true; const rpt = G.newTurn(S, D); undo = []; select(null); const msg = (rpt.changed ? WXNOTE[rpt.weather] + ' ' : '') + (rpt.arrivals.length ? 'Reinforcements: ' + rpt.arrivals.join(', ') + '. ' : '') + (rpt.converted ? 'Rail regauged in ' + rpt.converted + ' territor' + (rpt.converted > 1 ? 'ies' : 'y') + '. ' : '') + (rpt.worn ? rpt.worn + ' panzer piece' + (rpt.worn > 1 ? 's' : '') + ' worn down a step.' : ''); if (msg) toast(msg); return afterArrivals(); }
     if (b.dataset.m && S.todt && S.todt.open) return meetingClick(b);
     if (!battle) return;
     if (b.dataset.a) { const d = +b.dataset.a; if (d > 0 && battle.air.length < battle.avail.length) { const nx = battle.avail[battle.air.length], same = battle.air.filter((a) => G.depotOf(a.base) === G.depotOf(nx.base)).length; if (same < G.fuelAt(S, nx.base)) battle.air.push(nx); } if (d < 0) battle.air.pop(); return paintBattle(); }
@@ -409,6 +411,16 @@
     if (m === 'set') { const k = b.dataset.k; if (k === 'New units arrive at') t.dest = b.dataset.v; else if (k === 'Railway focus') t.focus = b.dataset.v; else t.pow.policy = b.dataset.v; }
     if (m === 'close') { const notes = G.closeMeeting(S, D); $('modal').hidden = true; S.alloc = G.defaultAlloc(S, G.linePlan(S, D)); autoSign(); select(null); if (notes.length) toast(notes.join(' ')); return; }
     save2(); paintMeeting();
+  }
+  // new infantry: leave it at home, or rail it to the front at the cost of that line's supplies this turn
+  function afterArrivals() {
+    const fresh = G.freshInf(S), heads = G.railheads(S, D), ks = Object.keys(heads);
+    if (S.phase !== 'logistics' || !fresh.length || !ks.length) { $('modal').hidden = true; if (G.meetingDue(S)) startMeeting(false); else autoSign(); return; }
+    const lines = G.linePlan(S, D);
+    let h = '<h2>' + fresh.length + ' new infantry piece' + (fresh.length > 1 ? 's' : '') + ' at ' + fresh[0].n + '</h2><p class="hint">They can march from here, or ride to a railhead now. One piece takes ' + G.RAIL_COST + ' trains, and the line carries that much less supply this turn. Panzers and aircraft always unload at home.</p>';
+    for (const k of ks) { const L = lines[k], after = Math.max(0, L.ceiling - G.RAIL_COST); h += '<button type="button" class="opt" data-rail="' + k + '"><b><i class="sw" style="background:' + ZC[k] + '"></i>Send one to ' + heads[k] + ' (' + L.name + ')</b><span>Line needs ' + L.demand + ' and would carry ' + after + ', down from ' + L.ceiling + '.' + (after < L.demand ? ' <b class="k o">Troops there go short.</b>' : '') + '</span></button>'; }
+    h += '<div class="btns"><button type="button" class="pri" id="railok">' + (fresh.length > 1 ? 'The rest march from ' : 'It marches from ') + fresh[0].n + '</button></div>';
+    $('card').className = ''; $('modal').className = ''; $('card').innerHTML = h; $('modal').hidden = false; draw();
   }
   // the supply plan is the even default, signed without asking
   function autoSign() { if (G.SIMPLE && S.phase === 'logistics' && !(S.todt && S.todt.open)) { S.prio = null; G.setPriority(S, D, null); G.signOff(S, D); undo = []; save2(); select(null); } }

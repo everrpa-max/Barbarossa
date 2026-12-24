@@ -67,8 +67,11 @@ const FORT = ['Moscow', 'Leningrad'];
   function game(turns) {
     const s = G.newGame(D); const rows = []; let moscow = 99, won = 99;
     for (let t = 1; t <= turns; t++) {
-      if (G.meetingDue(s)) { G.openMeeting(s, false); G.closeMeeting(s, D); }
-      if (s.phase === 'logistics') { s.prio = 'C'; G.setPriority(s, D, 'C'); G.signOff(s, D); }
+      if (G.meetingDue(s)) { G.openMeeting(s, false);
+        const want = process.env.STRAT; // put the whole budget on one production line, to see whether the meetings can change anything
+        if (want) { for (const k of ['rep', 'inf', 'pz', 'air', 'fuel', 'rail']) while (k !== want && s.todt.alloc[k] > 0) G.todtAlloc(s, k, -1); while (G.todtAlloc(s, want, 1)); }
+        G.closeMeeting(s, D); }
+      if (s.phase === 'logistics') { const pr = process.env.PRIO === undefined ? 'C' : process.env.PRIO; s.prio = pr || null; G.setPriority(s, D, pr || null); G.signOff(s, D); }
       plan(s, false); plan(s, false); G.nextPhase(s);
       if (s.phase === 'combat1') { fight(s); G.nextPhase(s); }
       if (s.phase === 'move2') { plan(s, true); G.nextPhase(s); if (s.phase === 'combat2') { fight(s); G.nextPhase(s); } }

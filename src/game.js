@@ -22,7 +22,7 @@
   const tn = (k, d) => (TUNE[k] === undefined ? d : TUNE[k]);
   const OIL = tn('OIL', 1), FUEL_START = tn('FUEL_START', OIL ? 80 : 60), FUEL_IN = tn('FUEL_IN', 14), FUEL_CAP = tn('FUEL_CAP', OIL ? 250 : 80), DEPOT_CAP = tn('DEPOT_CAP', 16), DEPOT_START = tn('DEPOT_START', 10), LIFT = tn('LIFT', 0.4), PLOESTI = tn('PLOESTI', 4), RAID = tn('RAID', 2), SOV_OIL_LAG = tn('SOV_OIL_LAG', 9), SOV_OIL_END = tn('SOV_OIL_END', 17), WELL_HOME = tn('WELL_HOME', 26),
     WELLS = { Maikop: { n: 1, after: 12 }, Grozny: { n: 2, after: 12 }, Baku: { n: 4, after: 16 } }, // wrecked wells: nothing for half a year, then fuel for the troops on the spot; none reaches the Reich for a year, and then only by tanker from Batumi
-    WEAR_MAX = tn('WEAR_MAX', 10), WEAR_REST = 3, FORAGE_TURNS = 2;
+    WEAR_MAX = tn('WEAR_MAX', 10), WEAR_REST = 3, FORAGE_TURNS = 2, FORAGE_GEO = tn('FORAGE_GEO', 1);
   const REACH = tn('REACH', 2), CONV = tn('CONV', 1), LUNGE = tn('LUNGE', 0), OOS_NOATT = tn('OOS_NOATT', 1);
   const FORT_HOLD = tn('FORT_HOLD', 1), FOG = tn('FOG', 1), HEAVY = tn('HEAVY', 1), RECON_R = tn('RECON_R', 3), FHO0 = tn('FHO0', 0.58);
   const FORT = tn('FORT', 1), DEPTH = tn('DEPTH', 1), FLANK = tn('FLANK', 1), RETREAT_FROM = tn('RETREAT_FROM', 4), SOV_LATE = tn('SOV_LATE', 4), SOV_SKILL = tn('SOV_SKILL', 1), MILITIA = tn('MILITIA', 4), PARTISANS = tn('PARTISANS', 1), WINTER_RAIL = tn('WINTER_RAIL', 0.7), ESCALATE = tn('ESCALATE', 1), LEASH = tn('LEASH', 1), SCREEN = tn('SCREEN', 1), FRONT = tn('FRONT', 0), FORT_KEEP = tn('FORT_KEEP', 5), SOV_DEF_FROM = tn('SOV_DEF_FROM', 99), STOCK_CAP = tn('STOCK_CAP', 12), STOCK_RATE = tn('STOCK_RATE', 4), MUD_ATT = tn('MUD_ATT', 0);
@@ -132,7 +132,7 @@
       if (!ids.includes(u.id) || blocked(s, D, u, from, to)) continue;
       s.units[from].splice(s.units[from].indexOf(u), 1);
       burn(s, from, fuelCost(u)); u.moved = true; u.active = true;
-      if (!LUNGE && TYPES[u.type].nat !== 'F' && !(lootState(s, D, to) !== 'spent' && !TYPES[u.type].armor && !TYPES[u.type].air)) { const f = forecast(s, D, to); if (f === 'out') { u.oos = true; delete u.strained; } else if (f === 'strained' && !u.oos) u.strained = true; if (LEASH && f !== 'full' && TYPES[u.type].armor) u.leashed = true; } if (TYPES[u.type].armor) u.wear = (u.wear || 0) + (s.phase === 'move2' ? 2 : 1);
+      if (!LUNGE && TYPES[u.type].nat !== 'F' && !(['fresh', 'active'].includes(lootState(s, D, to)) && !TYPES[u.type].armor && !TYPES[u.type].air)) { const f = forecast(s, D, to); if (f === 'out') { u.oos = true; delete u.strained; } else if (f === 'strained' && !u.oos) u.strained = true; if (LEASH && f !== 'full' && TYPES[u.type].armor) u.leashed = true; } if (TYPES[u.type].armor) u.wear = (u.wear || 0) + (s.phase === 'move2' ? 2 : 1);
       if (u.leashed) { u.mp = Math.min(u.mp, 1); delete u.leashed; }
       if (s.ctrl[to] === 'A') { u.mp -= 1; if (TYPES[u.type].air) u.rebased = true; s.units[to].push(u); }
       else if (enemyUnits(s, to, 'A').length) { u.mp = 0; u.from = from; (s.battles[to] = s.battles[to] || []).push(u); }
@@ -249,8 +249,17 @@
     const r = terr(D, n).f.includes('mtn') ? info.range - 1 : info.range;
     return d <= r ? 'full' : d === r + 1 ? 'strained' : 'out';
   }
-  const lootState = (s, D, n) => (info(D)[n].o !== 'S' ? null : s.loot[n] === undefined ? 'fresh' : s.turn - s.loot[n] <= FORAGE_TURNS ? 'active' : 'spent');
-  const lootLeft = (s, n) => FORAGE_TURNS - (s.turn - s.loot[n]) + 1;
+  // how long infantry can live off a newly taken territory: the black-earth south feeds an army, forest and marsh do not, and nothing does outside the growing season
+  const RICH = new Set(ZONES.S.concat(['Krasnodar', 'Maikop', 'Stavropol', 'Salsk']).filter((n) => n !== 'Crimea'));
+  const POOR = new Set(['Vyborg', 'Petrozavodsk', 'Medvezhyegorsk', 'Belomorsk', 'Vologda', 'Tikhvin', 'Elista', 'Astrakhan']);
+  function forageTurns(D, n, turn) {
+    const t = info(D)[n]; if (!FORAGE_GEO) return FORAGE_TURNS;
+    if (POOR.has(n) || t.f.includes('marsh') || t.f.includes('mtn')) return 0;
+    const m = turnDate(turn).getUTCMonth() + 1, season = m >= 6 && m <= 10;
+    return RICH.has(n) ? (season ? 3 : 1) : season ? 2 : 0;
+  }
+  const lootState = (s, D, n) => { if (info(D)[n].o !== 'S') return null; if (s.loot[n] === undefined) return forageTurns(D, n, s.turn) ? 'fresh' : 'barren'; const ft = forageTurns(D, n, s.loot[n]); return !ft ? 'barren' : s.turn - s.loot[n] <= ft ? 'active' : 'spent'; };
+  const lootLeft = (s, n, D) => forageTurns(D, n, s.loot[n]) - (s.turn - s.loot[n]) + 1;
   const need = (u) => { const T = TYPES[u.type]; return T.air ? 1 : (T.armor ? 2 : 1) * (u.wasActive === false ? 0.5 : 1); };
   // demand, ceiling and served units for every rail line
   function linePlan(s, D, info) {
@@ -829,6 +838,6 @@
     if (fixed) { report.arrivals.push(fixed + ' damaged piece' + (fixed > 1 ? 's' : '') + ' repaired'); t.repaired += fixed; }
     t.fx = t.fx.filter((f) => f.until >= s.turn);
   }
-  const api = { passShut, OIL, DEPOT_CAP, WELLS, depotOf, fuelAt, fuelParts, fuelPlan, sovDry, wellsLocal, WELL_HOME, FOG, sight, intel, reconAt, setRecon, reconOK, RECON_R, sovTotal, TYPES, ORDER, FIN_OK, newGame, nbrs, sideOf, ground, enemyUnits, val, blocked, movable, move, snapshot, restore, airInRange, startBattle, rollRound, endBattle, nextPhase, supplied, pockets, sovietPhase, newTurn, dateOf, objectives, victory, partisanChance, weather, frontDist, supplyInfo, migrate, forecast, lootState, lootLeft, linePlan, defaultAlloc, supplyStatus, setAlloc, setPriority, signOff, LINES, ZONE, HOME, STOCK_CAP, STOCK_RATE, PROD, PLINES, HIST, AGENDA, minister, speer, costOf, industry, labourBonus, budgetLeft, poolNow, fuelIncome, meetingDue, eta, openMeeting, todtAlloc, pipeOptions, pipeAction, agendaChoose, closeMeeting, powTrains, MAN, fuelCost, FUEL_IN, WEAR_MAX, setRng: (f) => (rng = f) };
+  const api = { forageTurns, passShut, OIL, DEPOT_CAP, WELLS, depotOf, fuelAt, fuelParts, fuelPlan, sovDry, wellsLocal, WELL_HOME, FOG, sight, intel, reconAt, setRecon, reconOK, RECON_R, sovTotal, TYPES, ORDER, FIN_OK, newGame, nbrs, sideOf, ground, enemyUnits, val, blocked, movable, move, snapshot, restore, airInRange, startBattle, rollRound, endBattle, nextPhase, supplied, pockets, sovietPhase, newTurn, dateOf, objectives, victory, partisanChance, weather, frontDist, supplyInfo, migrate, forecast, lootState, lootLeft, linePlan, defaultAlloc, supplyStatus, setAlloc, setPriority, signOff, LINES, ZONE, HOME, STOCK_CAP, STOCK_RATE, PROD, PLINES, HIST, AGENDA, minister, speer, costOf, industry, labourBonus, budgetLeft, poolNow, fuelIncome, meetingDue, eta, openMeeting, todtAlloc, pipeOptions, pipeAction, agendaChoose, closeMeeting, powTrains, MAN, fuelCost, FUEL_IN, WEAR_MAX, setRng: (f) => (rng = f) };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Game = api;
 })(typeof window !== 'undefined' ? window : globalThis);

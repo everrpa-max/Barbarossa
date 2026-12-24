@@ -114,7 +114,7 @@
       }
       const worst = (list) => { if (T[list[0].type].side !== 'A') return null; const v = list.map((u) => (prev ? prev[u.id] : u.oos ? 'out' : u.strained ? 'strained' : 'full')); const w = v.includes('out') ? 'out' : v.includes('strained') ? 'strained' : 'full'; return w === 'full' && !prev ? null : w; };
       g.forEach(([k, list, st], j) => counter(x + (j - (g.length - 1) / 2) * 24, y + 2, k, list, (list.some((u) => u.oos) ? 'cut ' : '') + st, worst(list)));
-      const ls = G.lootState(S, D, t.n); if (ls) { const dm = el('path', { d: 'M0,-5L4,0L0,5L-4,0Z', transform: 'translate(' + (x - 9) + ',' + (y - 27) + ')', class: 'loot ' + ls }, gU); if (ls === 'active') el('text', { x: x - 3, y: y - 24, class: 'lootn' }, gU).textContent = G.lootLeft(S, t.n); }
+      const ls = G.lootState(S, D, t.n); if (ls && ls !== 'barren') { const dm = el('path', { d: 'M0,-5L4,0L0,5L-4,0Z', transform: 'translate(' + (x - 9) + ',' + (y - 27) + ')', class: 'loot ' + ls }, gU); if (ls === 'active') el('text', { x: x - 3, y: y - 24, class: 'lootn' }, gU).textContent = G.lootLeft(S, t.n, D); else if (ls === 'fresh' && G.forageTurns(D, t.n, S.turn) !== 2) el('text', { x: x - 3, y: y - 24, class: 'lootn' }, gU).textContent = G.forageTurns(D, t.n, S.turn) === 3 ? '+' : '\u2212'; }
       if (dest[t.n]) el('circle', { cx: x + 9, cy: y - 27, r: 4.5, fill: SUPC[G.forecast(S, D, t.n, sup)], stroke: '#fff', 'stroke-width': 1.2, 'pointer-events': 'none' }, gU);
       const b = S.battles[t.n];
       if (b) { const ga = groups(b); ga.forEach(([k, list], j) => counter(x + (j - (ga.length - 1) / 2) * 24, y + 21, k, list, 'atkc')); }
@@ -195,7 +195,7 @@
     if (own) { const d = sup0.dist[sel]; tags.push(S.rail[sel] && sup0.net.has(sel) ? 'rail' : d === undefined ? 'no rail link' : d + ' from rail'); }
     if (zoneOf(sel) && t.o === 'S') tags.push('<b style="color:' + ZC[zoneOf(sel)] + '">' + G.LINES[zoneOf(sel)].name + ' line</b>' + (G.OIL && own ? ' · depot fuel ' + G.fuelAt(S, sel) : ''));
     if (t.f.includes('oil')) tags.push(t.o === 'S' ? 'oilfield' + (own && S.wells && S.wells[sel] ? (S.turn - S.wells[sel] >= G.WELLS[sel].after ? ': ' + G.WELLS[sel].n + ' fuel a turn to the Caucasus depot' + (S.turn - S.wells[sel] >= G.WELL_HOME ? (S.ctrl.Batumi === 'A' ? ' and to the Reich' : '; none reaches the Reich without Batumi') : '') : ': wrecked, ' + (G.WELLS[sel].after - (S.turn - S.wells[sel])) + ' turns to repair') : '') : 'oilfield: ' + G.fuelParts(S).ploesti + ' fuel a turn');
-    { const ls = G.lootState(S, D, sel); if (ls) tags.push(ls === 'fresh' ? 'plunder untouched' : ls === 'active' ? 'infantry live off the land for ' + G.lootLeft(S, sel) + ' more turn' + (G.lootLeft(S, sel) > 1 ? 's' : '') : 'picked clean'); }
+    { const ls = G.lootState(S, D, sel); if (ls) tags.push(ls === 'fresh' ? (G.forageTurns(D, sel, S.turn) === 3 ? 'rich farmland' : G.forageTurns(D, sel, S.turn) === 1 ? 'rich farmland, out of season' : 'plunder untouched') + ': feeds infantry ' + (G.forageTurns(D, sel, S.turn) + 1) + ' turns if taken now' : ls === 'active' ? 'infantry live off the land for ' + G.lootLeft(S, sel, D) + ' more turn' + (G.lootLeft(S, sel, D) > 1 ? 's' : '') : ls === 'barren' ? 'nothing to live off here' : 'picked clean'); }
     if (us.some((u) => u.strained)) tags.push('strained: attack −1, panzers move 1, no exploitation');
     if (us.some((u) => u.oos)) tags.push(own ? 'out of supply: cannot attack, defends at −1' : 'cut off: fights at −1');
     let h = '<h2>' + sel + '</h2><p>' + tags.join(' · ') + '</p>';

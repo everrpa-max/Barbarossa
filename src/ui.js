@@ -24,7 +24,30 @@
   el('rect', { x: -400, y: -400, width: D.W + 800, height: D.H + 800, fill: 'url(#sea)', 'pointer-events': 'none' });
   const gC = el('g', {});
   const land = D.T.map((t) => t.d).join(''); el('path', { d: land, class: 'coast' }, gC); el('path', { d: land, class: 'coast2' }, gC);
-  const gT = el('g', {}), gM = el('g', {}), gR = el('g', {}), gF = el('g', { 'pointer-events': 'none' }), gL = el('g', {}), gN = el('g', {}), gU = el('g', {});
+  const gT = el('g', {}), gM = el('g', {}), gR = el('g', {}), gF = el('g', { 'pointer-events': 'none' }), gL = el('g', {}), gN = el('g', {}), gI = el('g', { 'pointer-events': 'none' }), gU = el('g', {});
+  // one row of pictograms over each name says what the ground does: f = fill, s = stroke, C = colour chosen by state
+  const IC = {
+    fort: [['M-4.5 4V-1.5h2v-2.5h1.6v2.5h1.8v-2.5h1.6v2.5h2V4z', 'f#20262b']],
+    mtn: [['M-5.5 4L-1.5 -4.5L1 -0.5L2.6 -2.6L5.5 4Z', 'f#5d5248'], ['M-1.5 -4.5l-1.4 2.9l1.4 0.8l1.3 -0.9z', 'f#fff']],
+    snow: [['M0 -4.5V4.5M-3.9 -2.2L3.9 2.2M-3.9 2.2L3.9 -2.2', 's#2f6fb0']],
+    river: [['M-5 -1.5q2.5 -3 5 0t5 0M-5 2.5q2.5 -3 5 0t5 0', 's#2f6fb0']],
+    marsh: [['M-5 4H5M-3 4V-1M0 4V-4M3 4V-2M-3 -1l-1.5 -1.5M0 -4l1.5 -1M3 -2l1.5 -1.5', 's#4d7a4c']],
+    oil: [['M-3.5 4L0 -5L3.5 4M-2.3 1h4.6M-1.2 -2h2.4M-5 4h10', 's#20262b']],
+    food: [['M0 5V-4.5M0 -2.2l-2.8 -1.6M0 -2.2l2.8 -1.6M0 0.4l-3 -1.7M0 0.4l3 -1.7M0 3l-3 -1.7M0 3l3 -1.7', 'sC']],
+  };
+  const icAttr = (k, c) => (k[0] === 'f' ? { fill: k.slice(1) } : { fill: 'none', stroke: k === 'sC' ? c : k.slice(1), 'stroke-width': 1.25, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+  const icHtml = (name, c) => '<svg class="ic" viewBox="-6.5 -6.5 13 13" aria-hidden="true">' + IC[name].map(([d, k]) => { const a = icAttr(k, c); return '<path d="' + d + '" ' + Object.keys(a).map((x) => x + '="' + a[x] + '"').join(' ') + '/>'; }).join('') + '</svg>';
+  const FOODC = { fresh: '#2f7d3a', active: '#b8741a' };
+  function iconsOf(t) { // what to show over a territory's name, in a fixed order
+    const out = [];
+    if (t.f.includes('fort')) out.push(['fort']);
+    if (t.f.includes('mtn')) { out.push(['mtn']); if (G.nbrs(D, t.n).some((x) => G.passShut(S, t.n, x))) out.push(['snow']); }
+    if (t.f.includes('river')) out.push(['river']);
+    if (t.f.includes('marsh')) out.push(['marsh']);
+    if (t.f.includes('oil')) out.push(['oil']);
+    const ls = G.lootState(S, D, t.n); if (ls === 'fresh') out.push(['food', FOODC.fresh, G.forageTurns(D, t.n, S.turn) + 1]); else if (ls === 'active') out.push(['food', FOODC.active, G.lootLeft(S, t.n, D)]);
+    return out;
+  }
   const paths = {};
   D.T.forEach((t) => {
     const p = el('path', { d: t.d, fill: FILL[t.o], 'fill-rule': 'evenodd', class: 't' + (t.o === 'X' ? ' x' : '') }, gT);
@@ -40,7 +63,7 @@
   D.T.forEach((t) => {
     if (t.o === 'X') return;
     const obj = t.f.includes('obj');
-    el('text', { x: t.xy[0], y: t.xy[1] - 12, 'text-anchor': 'middle', class: 'lab' + (obj ? ' obj' : '') }, gN).textContent = (obj ? '★ ' : '') + t.n + (t.f.includes('river') ? ' ≈' : '') + (t.f.includes('fort') ? ' ▲' : '');
+    el('text', { x: t.xy[0], y: t.xy[1] - 12, 'text-anchor': 'middle', class: 'lab' + (obj ? ' obj' : '') }, gN).textContent = (obj ? '★ ' : '') + t.n;
     if (zoneOf(t.n)) el('text', { x: t.xy[0], y: t.xy[1] + 22, 'text-anchor': 'middle', class: 'zl', fill: ZC[zoneOf(t.n)] }, gN).textContent = G.LINES[zoneOf(t.n)].name;
   });
 
@@ -97,6 +120,11 @@
     const prev = S.phase === 'logistics' ? G.supplyStatus(S, D, S.alloc).st : null;
     vis = G.FOG ? G.sight(S, D) : null;
     while (gF.firstChild) gF.removeChild(gF.firstChild);
+    while (gI.firstChild) gI.removeChild(gI.firstChild);
+    for (const t of D.T) { if (t.o === 'X') continue; const list = iconsOf(t); if (!list.length) continue;
+      const w = list.reduce((a, i) => a + (i[2] !== undefined ? 17 : 12), 0), g = el('g', { transform: 'translate(' + (t.xy[0] - w / 2) + ',' + (t.xy[1] - 28) + ')' }, gI); let cx = 0;
+      el('rect', { x: -2.5, y: -6.5, width: w + 5, height: 13, rx: 6.5, class: 'icbg' }, g);
+      for (const [name, c, num] of list) { const gi = el('g', { transform: 'translate(' + (cx + 6) + ',0) scale(0.92)' }, g); for (const [d, k] of IC[name]) el('path', Object.assign({ d }, icAttr(k, c)), gi); if (num !== undefined) el('text', { x: cx + 14, y: 3.2, 'text-anchor': 'middle', class: 'icn', fill: c }, g).textContent = num; cx += num !== undefined ? 17 : 12; } }
     if (vis) { if (seen.turn !== S.turn) seen = { turn: S.turn, m: {} }; for (const n in vis) if (vis[n] === 'contact') seen.m[n] = 1; for (const n in seen.m) if (S.ctrl[n] === 'S') vis[n] = 'contact'; }
     for (const t of D.T) {
       if (t.o === 'X') continue;
@@ -114,7 +142,6 @@
       }
       const worst = (list) => { if (T[list[0].type].side !== 'A') return null; const v = list.map((u) => (prev ? prev[u.id] : u.oos ? 'out' : u.strained ? 'strained' : 'full')); const w = v.includes('out') ? 'out' : v.includes('strained') ? 'strained' : 'full'; return w === 'full' && !prev ? null : w; };
       g.forEach(([k, list, st], j) => counter(x + (j - (g.length - 1) / 2) * 24, y + 2, k, list, (list.some((u) => u.oos) ? 'cut ' : '') + st, worst(list)));
-      const ls = G.lootState(S, D, t.n); if (ls && ls !== 'barren') { const dm = el('path', { d: 'M0,-5L4,0L0,5L-4,0Z', transform: 'translate(' + (x - 9) + ',' + (y - 27) + ')', class: 'loot ' + ls }, gU); if (ls === 'active') el('text', { x: x - 3, y: y - 24, class: 'lootn' }, gU).textContent = G.lootLeft(S, t.n, D); else if (ls === 'fresh' && G.forageTurns(D, t.n, S.turn) !== 2) el('text', { x: x - 3, y: y - 24, class: 'lootn' }, gU).textContent = G.forageTurns(D, t.n, S.turn) === 3 ? '+' : '\u2212'; }
       if (dest[t.n]) el('circle', { cx: x + 9, cy: y - 27, r: 4.5, fill: SUPC[G.forecast(S, D, t.n, sup)], stroke: '#fff', 'stroke-width': 1.2, 'pointer-events': 'none' }, gU);
       const b = S.battles[t.n];
       if (b) { const ga = groups(b); ga.forEach(([k, list], j) => counter(x + (j - (ga.length - 1) / 2) * 24, y + 21, k, list, 'atkc')); }
@@ -185,7 +212,7 @@
     const box = $('sheet');
     const sup = G.supplyInfo(S, D);
     if (!sel && S.phase === 'logistics') { box.innerHTML = report(); return; }
-    if (!sel) { box.innerHTML = '<h2>Turn ' + S.turn + '</h2><p>Tap one of your territories, choose units, then tap a highlighted neighbour. Yellow is a move, red is an attack. Bright counters can still move; faded ones are done.</p><p class="hint">A bar under a counter means supply trouble: <b class="k s">amber</b> strained (attack −1, no exploitation), <b class="k o">red</b> out of supply. Supply follows your pieces as they move: a panzer that outruns it stops and fights weaker at once. When you pick units, a dot on each target shows the supply you would have there. A red ✕ is a rail line cut by partisans; a piece left in a captured territory prevents that. Diamonds mark plunder: <b class="k f">green</b> untouched, numbered while your infantry live off it, <b class="k g">grey</b> picked clean. Fuel ' + S.fuel + ' (+' + G.fuelIncome(S) + ' a turn).</p>' + nextBtn() + '<button type="button" class="link" id="newgame">' + (wipe ? 'Tap again to erase this game and restart' : 'Start a new game') + '</button>'; return; }
+    if (!sel) { box.innerHTML = '<h2>Turn ' + S.turn + '</h2><p>Tap one of your territories, choose units, then tap a highlighted neighbour. Yellow is a move, red is an attack. Bright counters can still move; faded ones are done.</p><p class="hint">A bar under a counter means supply trouble: <b class="k s">amber</b> strained (attack −1, no exploitation), <b class="k o">red</b> out of supply. Supply follows your pieces as they move: a panzer that outruns it stops and fights weaker at once. When you pick units, a dot on each target shows the supply you would have there. A red ✕ is a rail line cut by partisans; a piece left in a captured territory prevents that. Signs over a name: ' + icHtml('food', FOODC.fresh) + ' food your infantry could live off, with the number of turns it lasts (' + icHtml('food', FOODC.active) + ' amber once they are eating it; no sign means nothing to take) · ' + icHtml('mtn') + ' mountains · ' + icHtml('snow') + ' passes snowed in · ' + icHtml('river') + ' river line · ' + icHtml('marsh') + ' marsh · ' + icHtml('fort') + ' fortress city · ' + icHtml('oil') + ' oilfield. Tap any territory for what each does. Fuel ' + S.fuel + ' (+' + G.fuelIncome(S) + ' a turn).</p>' + nextBtn() + '<button type="button" class="link" id="newgame">' + (wipe ? 'Tap again to erase this game and restart' : 'Start a new game') + '</button>'; return; }
     wipe = false;
     const fgS = fogged(sel);
     const t = by[sel], us = fgS ? [] : S.units[sel], mv = S.phase === 'move1' || S.phase === 'move2', own = S.ctrl[sel] === 'A', sup0 = G.supplyInfo(S, D);

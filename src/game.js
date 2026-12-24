@@ -25,6 +25,7 @@
     WEAR_MAX = tn('WEAR_MAX', 10), WEAR_REST = 3, FORAGE_TURNS = 2, FORAGE_GEO = tn('FORAGE_GEO', 1);
   const REACH = tn('REACH', 2), CONV = tn('CONV', 1), LUNGE = tn('LUNGE', 0), OOS_NOATT = tn('OOS_NOATT', 1);
   const RAIL_COST = tn('RAIL_COST', 3);
+  const VICTORY = tn('VICTORY', 0); // no win condition for now: the game simply runs on
   const SIMPLE = tn('SIMPLE', 1); // no logistics step and no production choices: the meeting only reports the pipeline and asks about prisoners
   const FORT_HOLD = tn('FORT_HOLD', 1), FOG = tn('FOG', 1), HEAVY = tn('HEAVY', 1), RECON_R = tn('RECON_R', 3), FHO0 = tn('FHO0', 0.58);
   const FORT = tn('FORT', 1), DEPTH = tn('DEPTH', 1), FLANK = tn('FLANK', 1), RETREAT_FROM = tn('RETREAT_FROM', 4), SOV_LATE = tn('SOV_LATE', 4), SOV_SKILL = tn('SOV_SKILL', 1), MILITIA = tn('MILITIA', 4), PARTISANS = tn('PARTISANS', 1), WINTER_RAIL = tn('WINTER_RAIL', 0.7), ESCALATE = tn('ESCALATE', 1), LEASH = tn('LEASH', 1), SCREEN = tn('SCREEN', 1), FRONT = tn('FRONT', 0), FORT_KEEP = tn('FORT_KEEP', 5), SOV_DEF_FROM = tn('SOV_DEF_FROM', 99), STOCK_CAP = tn('STOCK_CAP', 12), STOCK_RATE = tn('STOCK_RATE', 4), MUD_ATT = tn('MUD_ATT', 0);
@@ -665,7 +666,7 @@
     const d = turnDate(turn);
     return d.getUTCDate() + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getUTCMonth()] + ' ' + d.getUTCFullYear();
   }
-  const victory = (s) => ((s.vicHold || 0) >= 2 ? 'axis' : null); // Moscow, Leningrad and Rostov held together through two Soviet replies
+  const victory = (s) => (VICTORY && (s.vicHold || 0) >= 2 ? 'axis' : null); // Moscow, Leningrad and Rostov held together through two Soviet replies
   const objectives = (s, D) => { const o = D.T.filter((t) => t.f.includes('obj')); return { held: o.filter((t) => s.ctrl[t.n] === 'A').length, total: o.length }; };
 
   // ---- War production: the monthly meeting with the armaments minister ----

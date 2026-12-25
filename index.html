@@ -165,6 +165,14 @@ header button{font-family:var(--disp);font-size:15px;font-weight:600;letter-spac
 .icbg{fill:#f6f2e6;fill-opacity:.9;stroke:#5d5248;stroke-width:.5}.icn{font-family:var(--disp);font-size:9.5px;font-weight:700}
 svg.ic{display:inline-block;width:15px;height:15px;vertical-align:-3px;background:#f6f2e6;border:1px solid #c9c1ad;border-radius:8px;margin:0 1px}
 .lab{font-size:10px}.lab.obj{font-size:12.5px}
+/* small sheet, big map */
+header{padding:5px 10px 6px}.hr+.hr{margin-top:4px}header h1{font-size:17px}header button{padding:4px 9px;font-size:14px}#phase{font-size:13.5px}
+#sheet{min-height:0;max-height:36%;padding:6px 12px 8px}#sheet.open{max-height:62%}
+#sheet:not(.open) .x{display:none}
+.bar{display:flex;align-items:center;gap:10px}.bar h2{flex:0 1 auto;margin:0;font-size:18px!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.bar .tip{flex:1;font-size:13px;color:#6b6456}
+#more{margin-left:auto;font-family:var(--disp);font-size:13.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;background:none;border:1px solid #a79f8c;border-radius:4px;padding:3px 10px;color:#20262b}
+#sheet .rows{margin-top:4px}#sheet .row{font-size:14px;gap:5px}#sheet .st{height:34px}#sheet .units{margin:4px 0 2px;font-size:14px}
+#sheet .next{margin-top:6px;padding:7px 10px;font-size:14.5px}#sheet.open .bar{margin-bottom:6px}
 </style>
 
 </div>
@@ -1214,6 +1222,7 @@ window.D={"W":1300,"H":1372,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[2
     return h;
   }
   const nextBtn = () => { const mv = S.phase === 'move1' || S.phase === 'move2', c = mv ? readyCount() : 0; return mv ? '<button type="button" class="next" id="next"' + (c ? '' : ' disabled') + '>' + (c ? 'Next units to move \u2192 <small>' + c + ' piece' + (c === 1 ? '' : 's') + ' left</small>' : 'All units have moved') + '</button>' : ''; };
+  let more = false; // the sheet stays small so the map shows; More opens the detail
   function select(n) {
     sel = n; pick = {};
     if (n && (S.phase === 'move1' || S.phase === 'move2')) for (const [k, list] of groups(G.movable(S, D, n))) pick[k] = T[k].air ? 0 : list.length;
@@ -1253,7 +1262,9 @@ window.D={"W":1300,"H":1372,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[2
     const box = $('sheet');
     const sup = G.supplyInfo(S, D);
     if (!sel && S.phase === 'logistics' && !G.SIMPLE) { box.innerHTML = report(); return; }
-    if (!sel) { box.innerHTML = '<h2>Turn ' + S.turn + '</h2><p>Tap one of your territories, choose units, then tap a highlighted neighbour. Yellow is a move, red is an attack. Bright counters can still move; faded ones are done.</p>' + situation() + '<p class="hint">A bar under a counter means supply trouble: <b class="k s">amber</b> strained (attack −1, no exploitation), <b class="k o">red</b> out of supply. Supply follows your pieces as they move: a panzer that outruns it stops and fights weaker at once. When you pick units, a dot on each target shows the supply you would have there. A red ✕ is a rail line cut by partisans; a piece left in a captured territory prevents that. Signs over a name: ' + icHtml('food', FOODC.fresh) + ' food your infantry could live off, with the number of turns it lasts (' + icHtml('food', FOODC.active) + ' amber once they are eating it; no sign means nothing to take) · ' + icHtml('mtn') + ' mountains · ' + icHtml('snow') + ' passes snowed in · ' + icHtml('river') + ' river line · ' + icHtml('marsh') + ' marsh · ' + icHtml('fort') + ' fortress city · ' + icHtml('oil') + ' oilfield. Tap any territory for what each does.</p>' + nextBtn() + '<button type="button" class="link" id="newgame">' + (wipe ? 'Tap again to erase this game and restart' : 'Start a new game') + '</button>'; return; }
+    box.className = more ? 'open' : '';
+    const moreBtn = '<button type="button" id="more" aria-expanded="' + more + '">' + (more ? 'Less' : 'More') + '</button>';
+    if (!sel) { box.innerHTML = '<div class="bar"><h2>Turn ' + S.turn + '</h2><span class="tip">Tap a territory</span>' + moreBtn + '</div><div class="x"><p>Tap one of your territories, choose units, then tap a highlighted neighbour. Yellow is a move, red is an attack. Bright counters can still move; faded ones are done.</p>' + situation() + '<p class="hint">A bar under a counter means supply trouble: <b class="k s">amber</b> strained (attack −1, no exploitation), <b class="k o">red</b> out of supply. Supply follows your pieces as they move: a panzer that outruns it stops and fights weaker at once. When you pick units, a dot on each target shows the supply you would have there. A red ✕ is a rail line cut by partisans; a piece left in a captured territory prevents that. Signs over a name: ' + icHtml('food', FOODC.fresh) + ' food your infantry could live off, with the number of turns it lasts (' + icHtml('food', FOODC.active) + ' amber once they are eating it; no sign means nothing to take) · ' + icHtml('mtn') + ' mountains · ' + icHtml('snow') + ' passes snowed in · ' + icHtml('river') + ' river line · ' + icHtml('marsh') + ' marsh · ' + icHtml('fort') + ' fortress city · ' + icHtml('oil') + ' oilfield. Tap any territory for what each does.</p></div>' + nextBtn() + '<button type="button" class="link x" id="newgame">' + (wipe ? 'Tap again to erase this game and restart' : 'Start a new game') + '</button>'; return; }
     wipe = false;
     const fgS = fogged(sel);
     const t = by[sel], us = fgS ? [] : S.units[sel], mv = S.phase === 'move1' || S.phase === 'move2', own = S.ctrl[sel] === 'A', sup0 = G.supplyInfo(S, D);
@@ -1266,22 +1277,23 @@ window.D={"W":1300,"H":1372,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[2
     { const ls = G.lootState(S, D, sel); if (ls) tags.push(ls === 'fresh' ? (G.forageTurns(D, sel, S.turn) === 3 ? 'rich farmland' : G.forageTurns(D, sel, S.turn) === 1 ? 'rich farmland, out of season' : 'plunder untouched') + ': feeds infantry ' + (G.forageTurns(D, sel, S.turn) + 1) + ' turns if taken now' : ls === 'active' ? 'infantry live off the land for ' + G.lootLeft(S, sel, D) + ' more turn' + (G.lootLeft(S, sel, D) > 1 ? 's' : '') : ls === 'barren' ? 'nothing to live off here' : 'picked clean'); }
     if (us.some((u) => u.strained)) tags.push('strained: attack −1, panzers move 1, no exploitation');
     if (us.some((u) => u.oos)) tags.push(own ? 'out of supply: cannot attack, defends at −1' : 'cut off: fights at −1');
-    let h = '<h2>' + sel + '</h2><p>' + tags.join(' · ') + '</p>';
+    let h = '<div class="bar"><h2>' + sel + '</h2>' + moreBtn + '</div><p class="x">' + tags.join(' · ') + '</p>';
     const can = own && mv ? groups(G.movable(S, D, sel)) : [];
     if (can.length) {
       h += '<div class="rows">' + can.map(([k, list]) => '<div class="row"><span class="nm">' + T[k].n + ' <small>' + (T[k].air ? 'rebase · 1 fuel' : 'att ' + T[k].a + ' · def ' + T[k].d + (T[k].armor ? ' · ' + G.fuelCost(list[0]) + ' fuel/step · wear ' + Math.max(...list.map((u) => u.wear || 0)) + '/' + G.WEAR_MAX : '')) + '</small></span><button type="button" class="st" data-k="' + k + '" data-d="-1" aria-label="Fewer ' + T[k].n + '">−</button><b class="q">' + (pick[k] || 0) + '/' + list.length + '</b><button type="button" class="st" data-k="' + k + '" data-d="1" aria-label="More ' + T[k].n + '">+</button></div>').join('') + '</div>';
       const stuck = us.length - can.reduce((a, c) => a + c[1].length, 0);
-      h += '<p class="hint">Tap a highlighted territory to send them.' + (stuck ? ' ' + stuck + ' other piece' + (stuck > 1 ? 's' : '') + ' here cannot move now.' : '') + '</p>';
+      h += '<p class="hint x">Tap a highlighted territory to send them.' + (stuck ? ' ' + stuck + ' other piece' + (stuck > 1 ? 's' : '') + ' here cannot move now.' : '') + '</p>';
     } else {
       h += '<div class="units">' + (fgS === 'recon' ? '<span>Air reconnaissance reports ' + BAND[G.intel(S, D, sel)] + '.</span>' : fgS ? '<span>No reports. Nothing of yours can see this far.</span>' : us.length ? unitLine(S, us) : '<span>No units here</span>') + '</div>';
       if (own && mv && us.length) { const u = us[0], why = G.nbrs(D, sel).map((to) => G.blocked(S, D, u, sel, to)).find((x) => x && x !== 'Not adjacent'); if (why) h += '<p class="hint">' + why + '.</p>'; }
     }
-    if (G.FOG && G.SIMPLE && S.ctrl[sel] === 'A' && S.phase === 'move1') { const r = G.reconAt(S, sel); if (r.max) h += G.reconOK(S) ? '<button type="button" class="next alt" data-recon="' + sel + '" data-d="1"' + (r.n >= r.max ? ' disabled' : '') + '>Fly reconnaissance (' + r.n + ' of ' + r.max + ' out)</button><p class="hint">Each aircraft sent sees ' + G.RECON_R + ' territories deep for this turn and supports no battle. It cannot be recalled.</p>' : '<p class="hint">No reconnaissance flights in this weather.</p>'; }
+    if (G.FOG && G.SIMPLE && S.ctrl[sel] === 'A' && S.phase === 'move1') { const r = G.reconAt(S, sel); if (r.max) h += G.reconOK(S) ? '<button type="button" class="next alt" data-recon="' + sel + '" data-d="1"' + (r.n >= r.max ? ' disabled' : '') + '>Fly reconnaissance (' + r.n + ' of ' + r.max + ' out)</button><p class="hint x">Each aircraft sent sees ' + G.RECON_R + ' territories deep for this turn and supports no battle. It cannot be recalled.</p>' : '<p class="hint">No reconnaissance flights in this weather.</p>'; }
     h += nextBtn();
-    if (S.battles[sel]) h += '<p class="hint"><b>Attacking with:</b> ' + unitLine(S, S.battles[sel]).replace(/<\/?span>/g, ' ') + '</p>';
+    if (S.battles[sel]) h += '<p class="hint x"><b>Attacking with:</b> ' + unitLine(S, S.battles[sel]).replace(/<\/?span>/g, ' ') + '</p>';
     box.innerHTML = h;
   }
   $('sheet').addEventListener('click', (e) => {
+    if (e.target.closest('#more')) { more = !more; return sheet(); }
     if (e.target.closest('#next')) return nextReady();
     if (e.target.closest('#toreport')) return select(null);
     if (e.target.closest('#emerg')) return startMeeting(true);

@@ -80,4 +80,12 @@ header button{font-family:var(--disp);font-size:15px;font-weight:600;letter-spac
 .icbg{fill:#f6f2e6;fill-opacity:.9;stroke:#5d5248;stroke-width:.5}.icn{font-family:var(--disp);font-size:9.5px;font-weight:700}
 svg.ic{display:inline-block;width:15px;height:15px;vertical-align:-3px;background:#f6f2e6;border:1px solid #c9c1ad;border-radius:8px;margin:0 1px}
 .lab{font-size:10px}.lab.obj{font-size:12.5px}
+/* small sheet, big map */
+header{padding:5px 10px 6px}.hr+.hr{margin-top:4px}header h1{font-size:17px}header button{padding:4px 9px;font-size:14px}#phase{font-size:13.5px}
+#sheet{min-height:0;max-height:36%;padding:6px 12px 8px}#sheet.open{max-height:62%}
+#sheet:not(.open) .x{display:none}
+.bar{display:flex;align-items:center;gap:10px}.bar h2{flex:0 1 auto;margin:0;font-size:18px!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.bar .tip{flex:1;font-size:13px;color:#6b6456}
+#more{margin-left:auto;font-family:var(--disp);font-size:13.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;background:none;border:1px solid #a79f8c;border-radius:4px;padding:3px 10px;color:#20262b}
+#sheet .rows{margin-top:4px}#sheet .row{font-size:14px;gap:5px}#sheet .st{height:34px}#sheet .units{margin:4px 0 2px;font-size:14px}
+#sheet .next{margin-top:6px;padding:7px 10px;font-size:14.5px}#sheet.open .bar{margin-bottom:6px}
 </style>

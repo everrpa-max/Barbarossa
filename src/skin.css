@@ -88,4 +88,7 @@ header{padding:5px 10px 6px}.hr+.hr{margin-top:4px}header h1{font-size:17px}head
 #more{margin-left:auto;font-family:var(--disp);font-size:13.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;background:none;border:1px solid #a79f8c;border-radius:4px;padding:3px 10px;color:#20262b}
 #sheet .rows{margin-top:4px}#sheet .row{font-size:14px;gap:5px}#sheet .st{height:34px}#sheet .units{margin:4px 0 2px;font-size:14px}
 #sheet .next{margin-top:6px;padding:7px 10px;font-size:14.5px}#sheet.open .bar{margin-bottom:6px}
+.tint{transition:fill-opacity .8s,opacity .8s}#wrap{transition:background .8s}.riv{transition:stroke .8s}
+svg[data-season=winter] .riv{stroke:#eef4f7;opacity:.95}svg[data-season=frost] .riv,svg[data-season=thaw] .riv{stroke:#a9c6d8}svg[data-season=mud] .riv{stroke:#6b8b86;stroke-width:3.2}
+svg[data-season=winter] .lab,svg[data-season=frost] .lab{stroke:#fff;stroke-opacity:.9}
 </style>

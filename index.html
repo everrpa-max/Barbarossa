@@ -173,6 +173,9 @@ header{padding:5px 10px 6px}.hr+.hr{margin-top:4px}header h1{font-size:17px}head
 #more{margin-left:auto;font-family:var(--disp);font-size:13.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;background:none;border:1px solid #a79f8c;border-radius:4px;padding:3px 10px;color:#20262b}
 #sheet .rows{margin-top:4px}#sheet .row{font-size:14px;gap:5px}#sheet .st{height:34px}#sheet .units{margin:4px 0 2px;font-size:14px}
 #sheet .next{margin-top:6px;padding:7px 10px;font-size:14.5px}#sheet.open .bar{margin-bottom:6px}
+.tint{transition:fill-opacity .8s,opacity .8s}#wrap{transition:background .8s}.riv{transition:stroke .8s}
+svg[data-season=winter] .riv{stroke:#eef4f7;opacity:.95}svg[data-season=frost] .riv,svg[data-season=thaw] .riv{stroke:#a9c6d8}svg[data-season=mud] .riv{stroke:#6b8b86;stroke-width:3.2}
+svg[data-season=winter] .lab,svg[data-season=frost] .lab{stroke:#fff;stroke-opacity:.9}
 </style>
 
 </div>
@@ -1088,7 +1091,7 @@ window.D={"W":1300,"H":1372,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[2
   el('rect', { x: -400, y: -400, width: D.W + 800, height: D.H + 800, fill: 'url(#sea)', 'pointer-events': 'none' });
   const gC = el('g', {});
   const land = D.T.map((t) => t.d).join(''); el('path', { d: land, class: 'coast' }, gC); el('path', { d: land, class: 'coast2' }, gC);
-  const gT = el('g', {}), gM = el('g', {}), gR = el('g', {}), gF = el('g', { 'pointer-events': 'none' }), gL = el('g', {}), gN = el('g', {}), gI = el('g', { 'pointer-events': 'none' }), gU = el('g', {});
+  const gT = el('g', {}), gM = el('g', {}), gS = el('g', { 'pointer-events': 'none' }), gR = el('g', {}), gF = el('g', { 'pointer-events': 'none' }), gL = el('g', {}), gN = el('g', {}), gI = el('g', { 'pointer-events': 'none' }), gU = el('g', {});
   // one row of pictograms over each name says what the ground does: f = fill, s = stroke, C = colour chosen by state
   const IC = {
     fort: [['M-4.5 4V-1.5h2v-2.5h1.6v2.5h1.8v-2.5h1.6v2.5h2V4z', 'f#20262b']],
@@ -1125,7 +1128,7 @@ window.D={"W":1300,"H":1372,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[2
   el('path', { d: land, fill: 'url(#grain)', 'pointer-events': 'none' }, gM);
   if (D.b41) el('path', { d: D.b41, class: 'border41' }, gR);
   if (D.zb) { el('path', { d: D.zb, class: 'zb1' }, gR); el('path', { d: D.zb, class: 'zb2' }, gR); }
-  for (const k in D.rivers) el('path', { d: 'M' + D.rivers[k].map((p) => p.join(',')).join('L'), fill: 'none', stroke: '#4f86b5', 'stroke-width': 2.5, opacity: 0.8, 'pointer-events': 'none' }, gR);
+  for (const k in D.rivers) el('path', { d: 'M' + D.rivers[k].map((p) => p.join(',')).join('L'), fill: 'none', stroke: '#4f86b5', 'stroke-width': 2.5, opacity: 0.8, 'pointer-events': 'none', class: 'riv' }, gR);
   D.T.forEach((t) => {
     if (t.o === 'X') return;
     const obj = t.f.includes('obj');
@@ -1133,6 +1136,18 @@ window.D={"W":1300,"H":1372,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[2
     if (zoneOf(t.n)) el('text', { x: t.xy[0], y: t.xy[1] + 22, 'text-anchor': 'middle', class: 'zl', fill: ZC[zoneOf(t.n)] }, gN).textContent = G.LINES[zoneOf(t.n)].name;
   });
 
+  // the land wears the season: snow, mud and rain, frost, autumn and spring tints
+  { const sn = el('pattern', { id: 'snowp', width: 64, height: 56, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(-7)' }, defs);
+    for (const [cx, cy, rx, ry, o] of [[18, 14, 22, 7, 0.5], [50, 40, 20, 6, 0.42], [6, 44, 12, 4, 0.34]]) el('ellipse', { cx, cy, rx, ry, fill: '#fff', opacity: o }, sn);
+    for (const [cx, cy, r] of [[8, 6, 1.1], [30, 28, 0.9], [44, 10, 1.3], [58, 24, 0.8], [22, 46, 1.1], [38, 50, 0.9], [52, 52, 1.2], [14, 30, 0.8]]) el('circle', { cx, cy, r, fill: '#fff', opacity: 0.95 }, sn);
+    const mu = el('pattern', { id: 'mudp', width: 30, height: 26, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(18)' }, defs);
+    el('path', { d: 'M4 2v7M15 12v7M25 4v6M9 17v6M21 20v5', stroke: '#4d5f6b', 'stroke-width': 0.9, 'stroke-linecap': 'round', opacity: 0.5 }, mu);
+    for (const [cx, cy, rx, ry] of [[9, 11, 5, 1.6], [23, 15, 4, 1.3]]) el('ellipse', { cx, cy, rx, ry, fill: '#4a3a28', opacity: 0.22 }, mu);
+    el('path', { d: land, id: 'tint', class: 'tint' }, gS); el('path', { d: land, id: 'tex', class: 'tint' }, gS); }
+  const SEASON = { summer: ['#000', 0, null, 0, '#b9cdd4'], autumn: ['#c98a2b', 0.13, null, 0, '#b6c9cf'], mud: ['#7a5a36', 0.24, 'mudp', 1, '#aebfc4'], frost: ['#eef3f5', 0.3, 'snowp', 0.35, '#bfced3'], winter: ['#fff', 0.5, 'snowp', 1, '#ccd7da'], thaw: ['#eef3f5', 0.22, 'mudp', 0.6, '#b9c9ce'], spring: ['#86b35c', 0.12, null, 0, '#b9cdd4'] };
+  function season() { const w = G.weather(S.turn), m = +new Date(Date.UTC(1941, 5, 22) + (S.turn - 1) * 14 * 864e5).getUTCMonth() + 1; return w === 'winter' ? 'winter' : w === 'frost' ? 'frost' : w === 'mud' ? 'mud' : m === 3 ? 'thaw' : m === 5 ? 'spring' : m >= 9 && m <= 10 ? 'autumn' : 'summer'; }
+  function dress() { const k = season(), [c, o, pat, po, sea] = SEASON[k]; if (svg.dataset.season === k) return; svg.dataset.season = k;
+    const t = document.getElementById('tint'), x = document.getElementById('tex'); t.setAttribute('fill', c); t.style.fillOpacity = o; x.setAttribute('fill', pat ? 'url(#' + pat + ')' : 'none'); x.style.opacity = po; $('wrap').style.background = sea; }
   { // names for seas and neutral lands, and the map's title block
     const mid = (a, b, fx, fy) => [by[a].xy[0] + (by[b].xy[0] - by[a].xy[0]) * fx, by[a].xy[1] + (by[b].xy[1] - by[a].xy[1]) * fy];
     const sea = (txt, p, rot) => (el('text', { x: p[0], y: p[1], 'text-anchor': 'middle', class: 'sealab', transform: 'rotate(' + (rot || 0) + ' ' + p[0] + ' ' + p[1] + ')' }, gN).textContent = txt);
@@ -1195,6 +1210,7 @@ window.D={"W":1300,"H":1372,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[2
     const dest = sel ? destinations() : {}, mvPhase = S.phase === 'move1' || S.phase === 'move2';
     const prev = S.phase === 'logistics' ? G.supplyStatus(S, D, S.alloc).st : null;
     vis = G.FOG ? G.sight(S, D) : null;
+    dress();
     while (gF.firstChild) gF.removeChild(gF.firstChild);
     while (gI.firstChild) gI.removeChild(gI.firstChild);
     for (const t of D.T) { if (t.o === 'X') continue; const list = iconsOf(t); if (!list.length) continue;

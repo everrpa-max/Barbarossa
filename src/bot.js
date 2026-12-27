@@ -22,7 +22,7 @@ const FORT = ['Moscow', 'Leningrad'];
     for (const from in s.units) {
       if (s.ctrl[from] !== 'A') continue;
       const mv = G.movable(s, D, from).filter((u) => !T[u.type].air); if (!mv.length) continue;
-      const dg = DIST[goalOf(s, from)];
+      const dg = DIST[goalOf(s, from)] || DIST.Moscow; // every goal on this line already taken
       for (const to of G.nbrs(D, from)) {
         if (dg[to] > dg[from]) continue; if (dg[to] === dg[from] && s.ctrl[to] === 'A') continue; // sideways only to attack
         const us = mv.filter((u) => !G.blocked(s, D, u, from, to)); if (us.length) (offers[to] = offers[to] || []).push({ from, us, closer: dg[to] < dg[from] });

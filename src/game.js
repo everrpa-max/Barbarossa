@@ -24,7 +24,7 @@
     WELLS = { Maikop: { n: 1, after: 12 }, Grozny: { n: 2, after: 12 }, Baku: { n: 4, after: 16 } }, // wrecked wells: nothing for half a year, then fuel for the troops on the spot; none reaches the Reich for a year, and then only by tanker from Batumi
     WEAR_MAX = tn('WEAR_MAX', 10), WEAR_REST = 3, FORAGE_TURNS = 2, FORAGE_GEO = tn('FORAGE_GEO', 1);
   const REACH = tn('REACH', 2), CONV = tn('CONV', 1), LUNGE = tn('LUNGE', 0), OOS_NOATT = tn('OOS_NOATT', 1);
-  const RAIL_COST = tn('RAIL_COST', 3);
+  const RAIL_COST = tn('RAIL_COST', 3), CUT_SEVERS = tn('CUT_SEVERS', 0), CUT_TRAINS = tn('CUT_TRAINS', 2);
   const VICTORY = tn('VICTORY', 0); // no win condition for now: the game simply runs on
   const SIMPLE = tn('SIMPLE', 1); // no logistics step and no production choices: the meeting only reports the pipeline and asks about prisoners
   const FORT_HOLD = tn('FORT_HOLD', 1), FOG = tn('FOG', 1), HEAVY = tn('HEAVY', 1), RECON_R = tn('RECON_R', 3), FHO0 = tn('FHO0', 0.58);
@@ -234,7 +234,7 @@
   // ---- Axis logistics: rail lines, trains, supply reach, fuel and wear ----
   function supplyInfo(s, D) {
     const net = new Set(), depth = {}, q = [];
-    const cut = s.cutRail || {};
+    const cut = CUT_SEVERS ? s.cutRail || {} : {}; // a cut now slows a line (see linePlan) instead of closing it
     for (const n in HOME) if (s.ctrl[n] === 'A' && s.rail[n]) { net.add(n); depth[n] = 0; q.push(n); }
     while (q.length) { const t = q.shift(); for (const n of nbrs(D, t)) if (s.ctrl[n] === 'A' && s.rail[n] && !cut[n] && !net.has(n)) { net.add(n); depth[n] = depth[t] + 1; q.push(n); } }
     const dist = {}, root = {}, lineOf = {}, q2 = [];
@@ -273,6 +273,7 @@
     s.units[f.n] = s.units[f.n].filter((x) => x !== f.u); s.units[h].push(f.u); delete f.u.fresh;
     s.railUsed = s.railUsed || {}; s.railUsed[k] = (s.railUsed[k] || 0) + RAIL_COST; s.alloc = defaultAlloc(s, linePlan(s, D)); return h;
   }
+  const cutsOn = (s, k) => ZONES[k].filter((n) => s.cutRail && s.cutRail[n] && s.ctrl[n] === 'A').length;
   function linePlan(s, D, info) {
     info = info || supplyInfo(s, D);
     const lines = {}; for (const k in LINES) lines[k] = { id: k, name: LINES[k].name, pool: !!LINES[k].pool, demand: 0, depth: 0, head: null, units: [] };
@@ -288,7 +289,7 @@
         if (info.depth[info.root[n]] >= L.depth) { L.depth = info.depth[info.root[n]]; L.head = info.root[n]; }
       }
     }
-    for (const k in lines) { const L = lines[k]; L.demand = Math.ceil(L.demand); L.ceiling = Math.max(0, Math.max(LINES[k].min || LINE_MIN, (LINES[k].base || LINE_BASE) + ((s.todt && s.todt.lineBonus[k]) || 0) - LINE_DROP * L.depth) - ((s.railUsed && s.railUsed[k]) || 0)); L.units.sort((a, b) => a.far - b.far); }
+    for (const k in lines) { const L = lines[k]; L.demand = Math.ceil(L.demand); L.ceiling = Math.max(0, Math.max(LINES[k].min || LINE_MIN, (LINES[k].base || LINE_BASE) + ((s.todt && s.todt.lineBonus[k]) || 0) - LINE_DROP * L.depth) - ((s.railUsed && s.railUsed[k]) || 0)); if (!CUT_SEVERS) { L.cuts = cutsOn(s, k); L.cutLoss = Math.min(CUT_TRAINS * L.cuts, Math.floor(L.ceiling / 2)); L.ceiling -= L.cutLoss; } L.units.sort((a, b) => a.far - b.far); }
     return lines;
   }
   // even provision per piece on every line until a ceiling forces otherwise; a priority line is filled first
@@ -478,7 +479,7 @@
   function partisans(s, D, log) {
     s.cutRail = {}; const hit = [];
     for (const n in s.ctrl) if (rng() < partisanChance(s, D, n)) { s.cutRail[n] = true; hit.push(n); }
-    if (hit.length) log.push({ k: 'bad', text: 'Partisans cut the railway at ' + hit.join(', ') + '. No trains pass there this turn.' });
+    if (hit.length) log.push({ k: 'bad', text: 'Partisans cut the railway at ' + hit.join(', ') + '. ' + (CUT_SEVERS ? 'No trains pass there this turn.' : 'Each cut costs that line ' + CUT_TRAINS + ' trains this turn, up to half of what it carries. A ground piece in a territory keeps its track safe.') });
   }
   const EDGE = ['Belomorsk', 'Vologda', 'Gorky', 'Kuibyshev', 'Saratov', 'Astrakhan', 'Baku'];
   // the reserve beyond the map re-enters through any eastern edge territory, by force if it must
@@ -849,6 +850,6 @@
     if (fixed) { report.arrivals.push(fixed + ' damaged piece' + (fixed > 1 ? 's' : '') + ' repaired'); t.repaired += fixed; }
     t.fx = t.fx.filter((f) => f.until >= s.turn);
   }
-  const api = { RAIL_COST, railheads, freshInf, detrain, SIMPLE, forageTurns, passShut, OIL, DEPOT_CAP, WELLS, depotOf, fuelAt, fuelParts, fuelPlan, sovDry, wellsLocal, WELL_HOME, FOG, sight, intel, reconAt, setRecon, reconOK, RECON_R, sovTotal, TYPES, ORDER, FIN_OK, newGame, nbrs, sideOf, ground, enemyUnits, val, blocked, movable, move, snapshot, restore, airInRange, startBattle, rollRound, endBattle, nextPhase, supplied, pockets, sovietPhase, newTurn, dateOf, objectives, victory, partisanChance, weather, frontDist, supplyInfo, migrate, forecast, lootState, lootLeft, linePlan, defaultAlloc, supplyStatus, setAlloc, setPriority, signOff, LINES, ZONE, HOME, STOCK_CAP, STOCK_RATE, PROD, PLINES, HIST, AGENDA, minister, speer, costOf, industry, labourBonus, budgetLeft, poolNow, fuelIncome, meetingDue, eta, openMeeting, todtAlloc, pipeOptions, pipeAction, agendaChoose, closeMeeting, powTrains, MAN, fuelCost, FUEL_IN, WEAR_MAX, setRng: (f) => (rng = f) };
+  const api = { CUT_TRAINS, cutsOn, RAIL_COST, railheads, freshInf, detrain, SIMPLE, forageTurns, passShut, OIL, DEPOT_CAP, WELLS, depotOf, fuelAt, fuelParts, fuelPlan, sovDry, wellsLocal, WELL_HOME, FOG, sight, intel, reconAt, setRecon, reconOK, RECON_R, sovTotal, TYPES, ORDER, FIN_OK, newGame, nbrs, sideOf, ground, enemyUnits, val, blocked, movable, move, snapshot, restore, airInRange, startBattle, rollRound, endBattle, nextPhase, supplied, pockets, sovietPhase, newTurn, dateOf, objectives, victory, partisanChance, weather, frontDist, supplyInfo, migrate, forecast, lootState, lootLeft, linePlan, defaultAlloc, supplyStatus, setAlloc, setPriority, signOff, LINES, ZONE, HOME, STOCK_CAP, STOCK_RATE, PROD, PLINES, HIST, AGENDA, minister, speer, costOf, industry, labourBonus, budgetLeft, poolNow, fuelIncome, meetingDue, eta, openMeeting, todtAlloc, pipeOptions, pipeAction, agendaChoose, closeMeeting, powTrains, MAN, fuelCost, FUEL_IN, WEAR_MAX, setRng: (f) => (rng = f) };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Game = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -206,7 +206,7 @@ window.D={"W":1300,"H":1372,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[2
     WELLS = { Maikop: { n: 1, after: 12 }, Grozny: { n: 2, after: 12 }, Baku: { n: 4, after: 16 } }, // wrecked wells: nothing for half a year, then fuel for the troops on the spot; none reaches the Reich for a year, and then only by tanker from Batumi
     WEAR_MAX = tn('WEAR_MAX', 10), WEAR_REST = 3, FORAGE_TURNS = 2, FORAGE_GEO = tn('FORAGE_GEO', 1);
   const REACH = tn('REACH', 2), CONV = tn('CONV', 1), LUNGE = tn('LUNGE', 0), OOS_NOATT = tn('OOS_NOATT', 1);
-  const RAIL_COST = tn('RAIL_COST', 3);
+  const RAIL_COST = tn('RAIL_COST', 3), CUT_SEVERS = tn('CUT_SEVERS', 0), CUT_TRAINS = tn('CUT_TRAINS', 2);
   const VICTORY = tn('VICTORY', 0); // no win condition for now: the game simply runs on
   const SIMPLE = tn('SIMPLE', 1); // no logistics step and no production choices: the meeting only reports the pipeline and asks about prisoners
   const FORT_HOLD = tn('FORT_HOLD', 1), FOG = tn('FOG', 1), HEAVY = tn('HEAVY', 1), RECON_R = tn('RECON_R', 3), FHO0 = tn('FHO0', 0.58);
@@ -416,7 +416,7 @@ window.D={"W":1300,"H":1372,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[2
   // ---- Axis logistics: rail lines, trains, supply reach, fuel and wear ----
   function supplyInfo(s, D) {
     const net = new Set(), depth = {}, q = [];
-    const cut = s.cutRail || {};
+    const cut = CUT_SEVERS ? s.cutRail || {} : {}; // a cut now slows a line (see linePlan) instead of closing it
     for (const n in HOME) if (s.ctrl[n] === 'A' && s.rail[n]) { net.add(n); depth[n] = 0; q.push(n); }
     while (q.length) { const t = q.shift(); for (const n of nbrs(D, t)) if (s.ctrl[n] === 'A' && s.rail[n] && !cut[n] && !net.has(n)) { net.add(n); depth[n] = depth[t] + 1; q.push(n); } }
     const dist = {}, root = {}, lineOf = {}, q2 = [];
@@ -455,6 +455,7 @@ window.D={"W":1300,"H":1372,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[2
     s.units[f.n] = s.units[f.n].filter((x) => x !== f.u); s.units[h].push(f.u); delete f.u.fresh;
     s.railUsed = s.railUsed || {}; s.railUsed[k] = (s.railUsed[k] || 0) + RAIL_COST; s.alloc = defaultAlloc(s, linePlan(s, D)); return h;
   }
+  const cutsOn = (s, k) => ZONES[k].filter((n) => s.cutRail && s.cutRail[n] && s.ctrl[n] === 'A').length;
   function linePlan(s, D, info) {
     info = info || supplyInfo(s, D);
     const lines = {}; for (const k in LINES) lines[k] = { id: k, name: LINES[k].name, pool: !!LINES[k].pool, demand: 0, depth: 0, head: null, units: [] };
@@ -470,7 +471,7 @@ window.D={"W":1300,"H":1372,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[2
         if (info.depth[info.root[n]] >= L.depth) { L.depth = info.depth[info.root[n]]; L.head = info.root[n]; }
       }
     }
-    for (const k in lines) { const L = lines[k]; L.demand = Math.ceil(L.demand); L.ceiling = Math.max(0, Math.max(LINES[k].min || LINE_MIN, (LINES[k].base || LINE_BASE) + ((s.todt && s.todt.lineBonus[k]) || 0) - LINE_DROP * L.depth) - ((s.railUsed && s.railUsed[k]) || 0)); L.units.sort((a, b) => a.far - b.far); }
+    for (const k in lines) { const L = lines[k]; L.demand = Math.ceil(L.demand); L.ceiling = Math.max(0, Math.max(LINES[k].min || LINE_MIN, (LINES[k].base || LINE_BASE) + ((s.todt && s.todt.lineBonus[k]) || 0) - LINE_DROP * L.depth) - ((s.railUsed && s.railUsed[k]) || 0)); if (!CUT_SEVERS) { L.cuts = cutsOn(s, k); L.cutLoss = Math.min(CUT_TRAINS * L.cuts, Math.floor(L.ceiling / 2)); L.ceiling -= L.cutLoss; } L.units.sort((a, b) => a.far - b.far); }
     return lines;
   }
   // even provision per piece on every line until a ceiling forces otherwise; a priority line is filled first
@@ -660,7 +661,7 @@ window.D={"W":1300,"H":1372,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[2
   function partisans(s, D, log) {
     s.cutRail = {}; const hit = [];
     for (const n in s.ctrl) if (rng() < partisanChance(s, D, n)) { s.cutRail[n] = true; hit.push(n); }
-    if (hit.length) log.push({ k: 'bad', text: 'Partisans cut the railway at ' + hit.join(', ') + '. No trains pass there this turn.' });
+    if (hit.length) log.push({ k: 'bad', text: 'Partisans cut the railway at ' + hit.join(', ') + '. ' + (CUT_SEVERS ? 'No trains pass there this turn.' : 'Each cut costs that line ' + CUT_TRAINS + ' trains this turn, up to half of what it carries. A ground piece in a territory keeps its track safe.') });
   }
   const EDGE = ['Belomorsk', 'Vologda', 'Gorky', 'Kuibyshev', 'Saratov', 'Astrakhan', 'Baku'];
   // the reserve beyond the map re-enters through any eastern edge territory, by force if it must
@@ -1031,7 +1032,7 @@ window.D={"W":1300,"H":1372,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[2
     if (fixed) { report.arrivals.push(fixed + ' damaged piece' + (fixed > 1 ? 's' : '') + ' repaired'); t.repaired += fixed; }
     t.fx = t.fx.filter((f) => f.until >= s.turn);
   }
-  const api = { RAIL_COST, railheads, freshInf, detrain, SIMPLE, forageTurns, passShut, OIL, DEPOT_CAP, WELLS, depotOf, fuelAt, fuelParts, fuelPlan, sovDry, wellsLocal, WELL_HOME, FOG, sight, intel, reconAt, setRecon, reconOK, RECON_R, sovTotal, TYPES, ORDER, FIN_OK, newGame, nbrs, sideOf, ground, enemyUnits, val, blocked, movable, move, snapshot, restore, airInRange, startBattle, rollRound, endBattle, nextPhase, supplied, pockets, sovietPhase, newTurn, dateOf, objectives, victory, partisanChance, weather, frontDist, supplyInfo, migrate, forecast, lootState, lootLeft, linePlan, defaultAlloc, supplyStatus, setAlloc, setPriority, signOff, LINES, ZONE, HOME, STOCK_CAP, STOCK_RATE, PROD, PLINES, HIST, AGENDA, minister, speer, costOf, industry, labourBonus, budgetLeft, poolNow, fuelIncome, meetingDue, eta, openMeeting, todtAlloc, pipeOptions, pipeAction, agendaChoose, closeMeeting, powTrains, MAN, fuelCost, FUEL_IN, WEAR_MAX, setRng: (f) => (rng = f) };
+  const api = { CUT_TRAINS, cutsOn, RAIL_COST, railheads, freshInf, detrain, SIMPLE, forageTurns, passShut, OIL, DEPOT_CAP, WELLS, depotOf, fuelAt, fuelParts, fuelPlan, sovDry, wellsLocal, WELL_HOME, FOG, sight, intel, reconAt, setRecon, reconOK, RECON_R, sovTotal, TYPES, ORDER, FIN_OK, newGame, nbrs, sideOf, ground, enemyUnits, val, blocked, movable, move, snapshot, restore, airInRange, startBattle, rollRound, endBattle, nextPhase, supplied, pockets, sovietPhase, newTurn, dateOf, objectives, victory, partisanChance, weather, frontDist, supplyInfo, migrate, forecast, lootState, lootLeft, linePlan, defaultAlloc, supplyStatus, setAlloc, setPriority, signOff, LINES, ZONE, HOME, STOCK_CAP, STOCK_RATE, PROD, PLINES, HIST, AGENDA, minister, speer, costOf, industry, labourBonus, budgetLeft, poolNow, fuelIncome, meetingDue, eta, openMeeting, todtAlloc, pipeOptions, pipeAction, agendaChoose, closeMeeting, powTrains, MAN, fuelCost, FUEL_IN, WEAR_MAX, setRng: (f) => (rng = f) };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Game = api;
 })(typeof window !== 'undefined' ? window : globalThis);
 
@@ -1072,6 +1073,7 @@ window.D={"W":1300,"H":1372,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[2
     river: [['M-5 -1.5q2.5 -3 5 0t5 0M-5 2.5q2.5 -3 5 0t5 0', 's#2f6fb0']],
     marsh: [['M-5 4H5M-3 4V-1M0 4V-4M3 4V-2M-3 -1l-1.5 -1.5M0 -4l1.5 -1M3 -2l1.5 -1.5', 's#4d7a4c']],
     oil: [['M-3.5 4L0 -5L3.5 4M-2.3 1h4.6M-1.2 -2h2.4M-5 4h10', 's#20262b']],
+    part: [['M-5.5 3.2h4M1.5 3.2h4M-4.2 5v-3.6M4.2 5v-3.6M-2.6 5v-3.6M2.6 5v-3.6', 'sC'], ['M0.6 -5l-2.2 3.6h2.6l-1.6 3.4', 'sC']],
     food: [['M0 5V-4.5M0 -2.2l-2.8 -1.6M0 -2.2l2.8 -1.6M0 0.4l-3 -1.7M0 0.4l3 -1.7M0 3l-3 -1.7M0 3l3 -1.7', 'sC']],
   };
   const icAttr = (k, c) => (k[0] === 'f' ? { fill: k.slice(1) } : { fill: 'none', stroke: k === 'sC' ? c : k.slice(1), 'stroke-width': 1.25, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
@@ -1084,6 +1086,7 @@ window.D={"W":1300,"H":1372,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[2
     if (t.f.includes('river')) out.push(['river']);
     if (t.f.includes('marsh')) out.push(['marsh']);
     if (t.f.includes('oil')) out.push(['oil']);
+    { const pc = G.partisanChance(S, D, t.n); if (pc > 0 && !(S.cutRail && S.cutRail[t.n])) out.push(['part', pc >= 0.2 ? '#c4281c' : '#b8741a']); }
     const ls = G.lootState(S, D, t.n); if (ls === 'fresh') out.push(['food', FOODC.fresh, G.forageTurns(D, t.n, S.turn) + 1]); else if (ls === 'active') out.push(['food', FOODC.active, G.lootLeft(S, t.n, D)]);
     return out;
   }
@@ -1216,7 +1219,7 @@ window.D={"W":1300,"H":1372,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[2
     const info = G.supplyInfo(S, D), lines = G.linePlan(S, D, info), res = G.supplyStatus(S, D, S.alloc || G.defaultAlloc(S, lines), info, lines), fp = G.OIL ? G.fuelPlan(S, D) : null;
     let h = '<div class="item"><h3>Supply</h3>', any = false;
     for (const k in G.LINES) { const L = lines[k]; if (!L.demand && !(fp && fp[k].open)) continue; any = true; const sh = res.short[k];
-      h += '<p><i class="sw" style="background:' + ZC[k] + '"></i><b>' + L.name + '</b> needs ' + L.demand + ', line carries ' + L.ceiling + (sh > 0 ? ' · <b class="k o">short ' + sh + '</b>' : '') + (fp && fp[k].open ? ' · fuel depot <b class="' + (fp[k].have < 3 ? 'k o' : '') + '">' + fp[k].have + '</b>/' + G.DEPOT_CAP + ', +' + fp[k].lift + ' a turn' : '') + '</p>'; }
+      h += '<p><i class="sw" style="background:' + ZC[k] + '"></i><b>' + L.name + '</b> needs ' + L.demand + ', line carries ' + L.ceiling + (L.cutLoss ? ' <b class="k o">(' + L.cuts + ' partisan cut' + (L.cuts > 1 ? 's' : '') + ', −' + L.cutLoss + ')</b>' : '') + (sh > 0 ? ' · <b class="k o">short ' + sh + '</b>' : '') + (fp && fp[k].open ? ' · fuel depot <b class="' + (fp[k].have < 3 ? 'k o' : '') + '">' + fp[k].have + '</b>/' + G.DEPOT_CAP + ', +' + fp[k].lift + ' a turn' : '') + '</p>'; }
     if (!any) h += '<p>No troops beyond the border yet.</p>';
     h += '<p>Reich fuel ' + S.fuel + ' (+' + G.fuelIncome(S) + ' a turn).' + (G.FOG && S.fho ? ' Red Army estimated at ' + S.fho.est + ' pieces.' : '') + '</p></div>';
     return h;
@@ -1264,13 +1267,13 @@ window.D={"W":1300,"H":1372,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[2
     if (!sel && S.phase === 'logistics' && !G.SIMPLE) { box.innerHTML = report(); return; }
     box.className = more ? 'open' : '';
     const moreBtn = '<button type="button" id="more" aria-expanded="' + more + '">' + (more ? 'Less' : 'More') + '</button>';
-    if (!sel) { box.innerHTML = '<div class="bar"><h2>Turn ' + S.turn + '</h2><span class="tip">Tap a territory</span>' + moreBtn + '</div><div class="x"><p>Tap one of your territories, choose units, then tap a highlighted neighbour. Yellow is a move, red is an attack. Bright counters can still move; faded ones are done.</p>' + situation() + '<p class="hint">A bar under a counter means supply trouble: <b class="k s">amber</b> strained (attack −1, no exploitation), <b class="k o">red</b> out of supply. Supply follows your pieces as they move: a panzer that outruns it stops and fights weaker at once. When you pick units, a dot on each target shows the supply you would have there. A red ✕ is a rail line cut by partisans; a piece left in a captured territory prevents that. Signs over a name: ' + icHtml('food', FOODC.fresh) + ' food your infantry could live off, with the number of turns it lasts (' + icHtml('food', FOODC.active) + ' amber once they are eating it; no sign means nothing to take) · ' + icHtml('mtn') + ' mountains · ' + icHtml('snow') + ' passes snowed in · ' + icHtml('river') + ' river line · ' + icHtml('marsh') + ' marsh · ' + icHtml('fort') + ' fortress city · ' + icHtml('oil') + ' oilfield. Tap any territory for what each does.</p></div>' + nextBtn() + '<button type="button" class="link x" id="newgame">' + (wipe ? 'Tap again to erase this game and restart' : 'Start a new game') + '</button>'; return; }
+    if (!sel) { box.innerHTML = '<div class="bar"><h2>Turn ' + S.turn + '</h2><span class="tip">Tap a territory</span>' + moreBtn + '</div><div class="x"><p>Tap one of your territories, choose units, then tap a highlighted neighbour. Yellow is a move, red is an attack. Bright counters can still move; faded ones are done.</p>' + situation() + '<p class="hint">A bar under a counter means supply trouble: <b class="k s">amber</b> strained (attack −1, no exploitation), <b class="k o">red</b> out of supply. Supply follows your pieces as they move: a panzer that outruns it stops and fights weaker at once. When you pick units, a dot on each target shows the supply you would have there. A red ✕ is a rail line cut by partisans; a piece left in a captured territory prevents that. Signs over a name: ' + icHtml('food', FOODC.fresh) + ' food your infantry could live off, with the number of turns it lasts (' + icHtml('food', FOODC.active) + ' amber once they are eating it; no sign means nothing to take) · ' + icHtml('mtn') + ' mountains · ' + icHtml('snow') + ' passes snowed in · ' + icHtml('river') + ' river line · ' + icHtml('marsh') + ' marsh · ' + icHtml('fort') + ' fortress city · ' + icHtml('oil') + ' oilfield · ' + icHtml('part', '#c4281c') + ' track open to partisans because no ground piece stands there (red is a high risk, amber lower); a red ✕ is a cut made this turn. Tap any territory for what each does.</p></div>' + nextBtn() + '<button type="button" class="link x" id="newgame">' + (wipe ? 'Tap again to erase this game and restart' : 'Start a new game') + '</button>'; return; }
     wipe = false;
     const fgS = fogged(sel);
     const t = by[sel], us = fgS ? [] : S.units[sel], mv = S.phase === 'move1' || S.phase === 'move2', own = S.ctrl[sel] === 'A', sup0 = G.supplyInfo(S, D);
     const tags = [own ? (t.o === 'S' ? 'Captured' : OWN[t.o]) : 'Soviet Union'];
     if (t.f.includes('obj')) tags.push('objective'); if (t.f.includes('src')) tags.push('supply source'); if (t.f.includes('marsh')) tags.push('marsh, no armor'); if (t.f.includes('mtn')) tags.push('mountains: no armor attacks, defenders +1 every round, supply reaches one less' + (G.nbrs(D, sel).some((x) => G.passShut(S, sel, x)) ? ', <b class="k o">passes snowed in</b>' : '')); if (t.f.includes('river')) tags.push('river line: defenders +1 in round 1'); if (t.f.includes('fort')) { const sg = (S.siege || {})[sel] || 0; tags.push('fortress city: Soviet defenders +1 every round, raises militia' + (sel === 'Leningrad' ? ', supplied across Lake Ladoga so it cannot be starved' : sg >= 3 ? '. <b class="k o">Encircled ' + sg + ' turns: bonus lost, garrison starving</b>' : sg === 2 ? '. <b class="k o">Encircled 2 turns: defence bonus lost</b>, starves next turn' : sg === 1 ? '. Encircled 1 turn: bonus is lost after 2, the garrison starves after 3' : '. Take every neighbouring territory and it loses the bonus after 2 turns and starves after 3')); }
-    if (S.cutRail && S.cutRail[sel] && own) tags.push('<b class="k o">rail cut by partisans this turn</b>'); else if (own && G.partisanChance(S, D, sel) > 0) tags.push('no garrison: ' + Math.round(G.partisanChance(S, D, sel) * 100) + '% partisan risk a turn');
+    if (S.cutRail && S.cutRail[sel] && own) tags.push('<b class="k o">rail cut by partisans this turn: the ' + G.LINES[zoneOf(sel)].name + ' line carries ' + G.CUT_TRAINS + ' fewer trains</b>'); else if (own && G.partisanChance(S, D, sel) > 0) tags.push('no garrison here: ' + Math.round(G.partisanChance(S, D, sel) * 100) + '% partisan risk a turn');
     if (own) { const d = sup0.dist[sel]; tags.push(S.rail[sel] && sup0.net.has(sel) ? 'rail' : d === undefined ? 'no rail link' : d + ' from rail'); }
     if (zoneOf(sel) && t.o === 'S') tags.push('<b style="color:' + ZC[zoneOf(sel)] + '">' + G.LINES[zoneOf(sel)].name + ' line</b>' + (G.OIL && own ? ' · depot fuel ' + G.fuelAt(S, sel) : ''));
     if (t.f.includes('oil')) tags.push(t.o === 'S' ? 'oilfield' + (own && S.wells && S.wells[sel] ? (S.turn - S.wells[sel] >= G.WELLS[sel].after ? ': ' + G.WELLS[sel].n + ' fuel a turn to the Caucasus depot' + (S.turn - S.wells[sel] >= G.WELL_HOME ? (S.ctrl.Batumi === 'A' ? ' and to the Reich' : '; none reaches the Reich without Batumi') : '') : ': wrecked, ' + (G.WELLS[sel].after - (S.turn - S.wells[sel])) + ' turns to repair') : '') : 'oilfield: ' + G.fuelParts(S).ploesti + ' fuel a turn');

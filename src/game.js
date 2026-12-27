@@ -70,6 +70,7 @@
   };
   const ZONE = {}; for (const k in ZONES) for (const n of ZONES[k]) ZONE[n] = k;
   let rng = Math.random;
+  let SCRIPT = null; // the historical test replaces the Soviet AI's choices with dated orders; the dice stay
   const d6 = () => 1 + Math.floor(rng() * 6);
 
   function newGame(D) {
@@ -496,8 +497,8 @@
     const fortNeed = (n) => (info(D)[n].f.includes('fort') && fd[n] <= 3 ? Math.max(0, FORT_KEEP + 4 - s.units[n].length) : 0);
     const placed = {};
     for (const type of arr) {
-      let best = null, bs = -Infinity;
-      for (const n of cand) {
+      let best = SCRIPT && SCRIPT.place ? SCRIPT.place(s, cand, type) : null, bs = -Infinity;
+      if (!best) for (const n of cand) {
         let sc = (fd[n] === 2 ? 1.5 : fd[n] === 3 ? 0.7 : 0) - 0.5 * s.units[n].length + (fortNeed(n) ? 6 + 0.5 * s.units[n].length : 0);
         for (const [w, d] of objs) sc += w / (1 + (d[n] === undefined ? 9 : d[n]));
         if (sc > bs) { bs = sc; best = n; }
@@ -571,18 +572,21 @@
       return null;
     };
     const cutCount = (T) => { const a0 = supplyInfo(s, D); s.ctrl[T] = 'S'; const a1 = supplyInfo(s, D); s.ctrl[T] = 'A'; let n = 0; for (const x in s.units) if (x !== T && s.ctrl[x] === 'A' && a0.dist[x] !== undefined && a1.dist[x] === undefined) n += ground(s.units[x]).length; return n; };
+    const orders = SCRIPT && SCRIPT.attacks ? SCRIPT.attacks(s) : null, tried = new Set();
     for (let guard = 0; guard < 40; guard++) {
       const sup = supplied(s, D, 'S'); let best = null;
       for (const T in s.ctrl) {
         if (s.ctrl[T] !== 'A' || info(D)[T].o !== 'S') continue;
-        let p = plan(T, sup); if (!p.force.length) continue;
+        if (orders && (!orders.has(T) || tried.has(T))) continue;
+        let p = plan(T, sup, orders && winter); if (!p.force.length) continue;
+        if (orders) { p.why = 'carry out its orders'; p.score = p.empty ? 100 : p.attP >= 1 ? 1 + p.attP / Math.max(0.5, p.defP) : 0; if (p.score > 0 && (!best || p.score > best.score)) best = p; continue; }
         if (p.empty) p.why = whyTake(T);
         p.score = p.empty ? (p.why ? 100 : 0) : p.attP >= 2 && p.attP >= thr * p.defP ? p.attP / p.defP : 0;
         if (FLANK && !p.empty && s.turn >= 2) { const cut = cutCount(T); if (cut >= 2) { const q = plan(T, sup, true); if (q.attP >= 2 && q.attP >= 1.0 * q.defP) { p = q; p.cut = cut; p.score = q.attP / q.defP + cut; } } } // a spearhead's supply corridor is worth an all-out attack
         if (p.score > 0 && (!best || p.score > best.score)) best = p;
       }
       if (!best) break;
-      const T = best.T;
+      const T = best.T; tried.add(T);
       if (best.empty) {
         const pickU = best.force.find(([u]) => !TYPES[u.type].armor) || best.force[0], [u, from] = pickU;
         s.units[from].splice(s.units[from].indexOf(u), 1); u.acted = true;
@@ -608,7 +612,8 @@
     const want = (n) => (info(D)[n].f.includes('fort') ? 6 : isObj(D, n) ? 4 : nbrs(D, n).some((x) => isObj(D, x) && s.ctrl[x] === 'S') ? 3 : 2);
     let movedN = 0;
     // from October the Red Army may give ground instead of being pinned and encircled
-    if (s.turn >= RETREAT_FROM) for (const n in s.ctrl) {
+    if (SCRIPT || s.turn >= RETREAT_FROM) for (const n in s.ctrl) {
+      if (SCRIPT && !(SCRIPT.retreat && SCRIPT.retreat(s, n))) continue;
       if (s.ctrl[n] !== 'S' || !sup.has(n) || fd[n] !== 1 || isObj(D, n) || !cnt(n)) continue;
       const axisP = nbrs(D, n).filter((x) => s.ctrl[x] === 'A').reduce((a, x) => a + ground(s.units[x]).reduce((b, u) => b + val(s, u, 'a'), 0), 0);
       const ownD = s.units[n].reduce((a, u) => a + val(s, u, 'd'), 0);
@@ -913,6 +918,6 @@
     if (fixed) { report.arrivals.push(fixed + ' damaged piece' + (fixed > 1 ? 's' : '') + ' repaired'); t.repaired += fixed; }
     t.fx = t.fx.filter((f) => f.until >= s.turn);
   }
-  const api = { upcoming, SCHED_ON, census, railDests, railMove, railCost, canRail, RAIL_PZ, CUT_TRAINS, cutsOn, RAIL_COST, railheads, freshInf, detrain, SIMPLE, forageTurns, passShut, OIL, DEPOT_CAP, WELLS, depotOf, fuelAt, fuelParts, fuelPlan, sovDry, wellsLocal, WELL_HOME, FOG, sight, intel, reconAt, setRecon, reconOK, RECON_R, sovTotal, TYPES, ORDER, FIN_OK, newGame, nbrs, sideOf, ground, enemyUnits, val, blocked, movable, move, snapshot, restore, airInRange, startBattle, rollRound, endBattle, nextPhase, supplied, pockets, sovietPhase, newTurn, dateOf, objectives, victory, partisanChance, weather, frontDist, supplyInfo, migrate, forecast, lootState, lootLeft, linePlan, defaultAlloc, supplyStatus, setAlloc, setPriority, signOff, LINES, ZONE, HOME, STOCK_CAP, STOCK_RATE, PROD, PLINES, HIST, AGENDA, minister, speer, costOf, industry, labourBonus, budgetLeft, poolNow, fuelIncome, meetingDue, eta, openMeeting, todtAlloc, pipeOptions, pipeAction, agendaChoose, closeMeeting, powTrains, MAN, fuelCost, FUEL_IN, WEAR_MAX, setRng: (f) => (rng = f) };
+  const api = { setScript: (x) => { SCRIPT = x; }, weather, frontDist, upcoming, SCHED_ON, census, railDests, railMove, railCost, canRail, RAIL_PZ, CUT_TRAINS, cutsOn, RAIL_COST, railheads, freshInf, detrain, SIMPLE, forageTurns, passShut, OIL, DEPOT_CAP, WELLS, depotOf, fuelAt, fuelParts, fuelPlan, sovDry, wellsLocal, WELL_HOME, FOG, sight, intel, reconAt, setRecon, reconOK, RECON_R, sovTotal, TYPES, ORDER, FIN_OK, newGame, nbrs, sideOf, ground, enemyUnits, val, blocked, movable, move, snapshot, restore, airInRange, startBattle, rollRound, endBattle, nextPhase, supplied, pockets, sovietPhase, newTurn, dateOf, objectives, victory, partisanChance, weather, frontDist, supplyInfo, migrate, forecast, lootState, lootLeft, linePlan, defaultAlloc, supplyStatus, setAlloc, setPriority, signOff, LINES, ZONE, HOME, STOCK_CAP, STOCK_RATE, PROD, PLINES, HIST, AGENDA, minister, speer, costOf, industry, labourBonus, budgetLeft, poolNow, fuelIncome, meetingDue, eta, openMeeting, todtAlloc, pipeOptions, pipeAction, agendaChoose, closeMeeting, powTrains, MAN, fuelCost, FUEL_IN, WEAR_MAX, setRng: (f) => (rng = f) };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Game = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -206,7 +206,7 @@ window.D={"W":1300,"H":1372,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[2
     WELLS = { Maikop: { n: 1, after: 12 }, Grozny: { n: 2, after: 12 }, Baku: { n: 4, after: 16 } }, // wrecked wells: nothing for half a year, then fuel for the troops on the spot; none reaches the Reich for a year, and then only by tanker from Batumi
     WEAR_MAX = tn('WEAR_MAX', 10), WEAR_REST = 3, FORAGE_TURNS = 2, FORAGE_GEO = tn('FORAGE_GEO', 1);
   const REACH = tn('REACH', 2), CONV = tn('CONV', 1), LUNGE = tn('LUNGE', 0), OOS_NOATT = tn('OOS_NOATT', 1);
-  const RAIL_COST = tn('RAIL_COST', 3), CUT_SEVERS = tn('CUT_SEVERS', 0), CUT_TRAINS = tn('CUT_TRAINS', 2);
+  const RAIL_COST = tn('RAIL_COST', 3), CUT_SEVERS = tn('CUT_SEVERS', 0), CUT_TRAINS = tn('CUT_TRAINS', 2), RAIL_PZ = tn('RAIL_PZ', 6), LIFT_MIN = tn('LIFT_MIN', 3);
   const VICTORY = tn('VICTORY', 0); // no win condition for now: the game simply runs on
   const SIMPLE = tn('SIMPLE', 1); // no logistics step and no production choices: the meeting only reports the pipeline and asks about prisoners
   const FORT_HOLD = tn('FORT_HOLD', 1), FOG = tn('FOG', 1), HEAVY = tn('HEAVY', 1), RECON_R = tn('RECON_R', 3), FHO0 = tn('FHO0', 0.58);
@@ -296,6 +296,7 @@ window.D={"W":1300,"H":1372,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[2
     if (T.armor && info(D)[to].f.includes('marsh')) return 'Armor cannot enter the marshes';
     if (T.armor && info(D)[to].f.includes('mtn') && s.ctrl[to] !== 'A') return 'Armor cannot fight its way into the mountains';
     if (!T.air && passShut(s, from, to)) return 'The passes are snowed in until May';
+    if (u.railed === s.turn) return 'Just arrived by rail';
     if (T.air && s.ctrl[to] !== 'A') return 'Air units only rebase to friendly territory';
     if (fuelCost(u) > fuelAt(s, from)) return depotOf(from) ? 'No fuel at the ' + LINES[depotOf(from)].name + ' depot' : 'Not enough fuel';
     if (FRONT && !T.air && s.battles[to] && s.battles[to].length >= FRONT) return 'No room: only ' + FRONT + ' pieces can attack one territory';
@@ -325,6 +326,29 @@ window.D={"W":1300,"H":1372,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[2
       moved.push(u.id);
     }
     return moved;
+  }
+  // rail transfer: pieces already in the field ride between rail territories you hold. It takes their whole turn, and the lines involved carry that many fewer supply trains next turn
+  const railCost = (u) => (TYPES[u.type].armor ? RAIL_PZ : RAIL_COST);
+  const canRail = (s, u) => { const T = TYPES[u.type]; return sideOf(u) === 'A' && !T.air && T.nat !== 'F' && u.steps > 0 && !u.moved && !u.oos && !u.frozen && u.mp > 0; };
+  function railDests(s, D, from, ids) {
+    const out = {}; if (s.phase !== 'move1' || s.ctrl[from] !== 'A' || !ids.length) return out;
+    const us = s.units[from].filter((u) => ids.includes(u.id)); if (us.length !== ids.length || !us.every((u) => canRail(s, u))) return out;
+    const sup = supplyInfo(s, D); if (!sup.net.has(from)) return out;
+    const lines = linePlan(s, D, sup), cost = us.reduce((a, u) => a + railCost(u), 0), armor = us.some((u) => TYPES[u.type].armor), debt = s.railDebt || {};
+    for (const to of sup.net) {
+      if (to === from || s.ctrl[to] !== 'A' || info(D)[to].o === 'F' || info(D)[from].o === 'F') continue; // Finland's railways are not joined to the rest
+      if (armor && nbrs(D, to).some((x) => s.ctrl[x] === 'S')) continue; // tanks unload in the rear
+      const ks = [...new Set([ZONE[from], ZONE[to]].filter(Boolean))];
+      if (ks.some((k) => (debt[k] || 0) + cost > 2 * lines[k].ceiling)) continue; // the line has no more trains to give
+      out[to] = { cost, ks };
+    }
+    return out;
+  }
+  function railMove(s, D, from, to, ids) {
+    const d = railDests(s, D, from, ids)[to]; if (!d) return false;
+    for (const u of s.units[from].filter((x) => ids.includes(x.id))) { s.units[from].splice(s.units[from].indexOf(u), 1); s.units[to].push(u); u.moved = true; u.mp = 0; u.railed = s.turn; delete u.strained; }
+    s.railDebt = s.railDebt || {}; for (const k of d.ks) s.railDebt[k] = (s.railDebt[k] || 0) + d.cost;
+    return true;
   }
   const snapshot = (s) => JSON.stringify(s);
   const restore = (txt) => JSON.parse(txt);
@@ -775,7 +799,7 @@ window.D={"W":1300,"H":1372,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[2
     if (movedN) log.push({ k: 'sov', text: movedN + ' Soviet pieces move up toward the front.', fog: true });
   }
   function newTurn(s, D) {
-    s.turn++; s.phase = 'move1'; s.battles = {}; s.railUsed = {};
+    s.turn++; s.phase = 'move1'; s.battles = {}; s.railUsed = s.railDebt || {}; s.railDebt = {};
     const converted = autoConvert(s, D);
     if (OIL) { s.wells = s.wells || {}; for (const n in WELLS) { if (s.ctrl[n] === 'A') s.wells[n] = s.wells[n] || s.turn; else delete s.wells[n]; } }
     s.fuel = Math.min(FUEL_CAP, (s.fuel || 0) + fuelIncome(s));
@@ -915,7 +939,7 @@ window.D={"W":1300,"H":1372,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[2
   // tank wagons are finite: favouring one line shorts the others
   function fuelPlan(s, D) {
     const lines = linePlan(s, D), out = {};
-    for (const k in LINES) { const open = ZONES[k].some((n) => s.ctrl[n] === 'A'); out[k] = { open, lift: open ? Math.max(1, Math.round(lines[k].ceiling * LIFT * (weather(s.turn) === 'winter' ? WINTER_RAIL : 1) * (s.prio ? (s.prio === k ? 1.5 : 0.75) : 1))) : 0, want: 2 * zoneArmor(s, k), have: (s.depot && s.depot[k]) || 0 }; }
+    for (const k in LINES) { const open = ZONES[k].some((n) => s.ctrl[n] === 'A'); out[k] = { open, lift: open ? Math.max(LIFT_MIN, Math.round(lines[k].ceiling * LIFT * (weather(s.turn) === 'winter' ? WINTER_RAIL : 1) * (s.prio ? (s.prio === k ? 1.5 : 0.75) : 1))) : 0, want: 2 * zoneArmor(s, k), have: (s.depot && s.depot[k]) || 0 }; }
     return out;
   }
   function shipFuel(s, D) {
@@ -1032,7 +1056,7 @@ window.D={"W":1300,"H":1372,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[2
     if (fixed) { report.arrivals.push(fixed + ' damaged piece' + (fixed > 1 ? 's' : '') + ' repaired'); t.repaired += fixed; }
     t.fx = t.fx.filter((f) => f.until >= s.turn);
   }
-  const api = { CUT_TRAINS, cutsOn, RAIL_COST, railheads, freshInf, detrain, SIMPLE, forageTurns, passShut, OIL, DEPOT_CAP, WELLS, depotOf, fuelAt, fuelParts, fuelPlan, sovDry, wellsLocal, WELL_HOME, FOG, sight, intel, reconAt, setRecon, reconOK, RECON_R, sovTotal, TYPES, ORDER, FIN_OK, newGame, nbrs, sideOf, ground, enemyUnits, val, blocked, movable, move, snapshot, restore, airInRange, startBattle, rollRound, endBattle, nextPhase, supplied, pockets, sovietPhase, newTurn, dateOf, objectives, victory, partisanChance, weather, frontDist, supplyInfo, migrate, forecast, lootState, lootLeft, linePlan, defaultAlloc, supplyStatus, setAlloc, setPriority, signOff, LINES, ZONE, HOME, STOCK_CAP, STOCK_RATE, PROD, PLINES, HIST, AGENDA, minister, speer, costOf, industry, labourBonus, budgetLeft, poolNow, fuelIncome, meetingDue, eta, openMeeting, todtAlloc, pipeOptions, pipeAction, agendaChoose, closeMeeting, powTrains, MAN, fuelCost, FUEL_IN, WEAR_MAX, setRng: (f) => (rng = f) };
+  const api = { railDests, railMove, railCost, canRail, RAIL_PZ, CUT_TRAINS, cutsOn, RAIL_COST, railheads, freshInf, detrain, SIMPLE, forageTurns, passShut, OIL, DEPOT_CAP, WELLS, depotOf, fuelAt, fuelParts, fuelPlan, sovDry, wellsLocal, WELL_HOME, FOG, sight, intel, reconAt, setRecon, reconOK, RECON_R, sovTotal, TYPES, ORDER, FIN_OK, newGame, nbrs, sideOf, ground, enemyUnits, val, blocked, movable, move, snapshot, restore, airInRange, startBattle, rollRound, endBattle, nextPhase, supplied, pockets, sovietPhase, newTurn, dateOf, objectives, victory, partisanChance, weather, frontDist, supplyInfo, migrate, forecast, lootState, lootLeft, linePlan, defaultAlloc, supplyStatus, setAlloc, setPriority, signOff, LINES, ZONE, HOME, STOCK_CAP, STOCK_RATE, PROD, PLINES, HIST, AGENDA, minister, speer, costOf, industry, labourBonus, budgetLeft, poolNow, fuelIncome, meetingDue, eta, openMeeting, todtAlloc, pipeOptions, pipeAction, agendaChoose, closeMeeting, powTrains, MAN, fuelCost, FUEL_IN, WEAR_MAX, setRng: (f) => (rng = f) };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Game = api;
 })(typeof window !== 'undefined' ? window : globalThis);
 
@@ -1129,7 +1153,17 @@ window.D={"W":1300,"H":1372,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[2
   // ---- game state ----
   let S = load() || G.newGame(D), undo = [], sel = null, pick = {}, battle = null, wipe = false;
   function load() { try { const o = JSON.parse(localStorage.getItem(KEY) || 'null'); return o && o.ctrl && o.units && o.ctrl.Moscow ? G.migrate(o, D) : null; } catch (e) { return null; } }
-  function save() { if (battle || S.phase === 'soviet') return; try { localStorage.setItem(KEY, G.snapshot(S)); } catch (e) {} }
+  // saves go to this device and, when the page is allowed to, to the artifact's own store, which survives updates and other devices
+  let cloud = null, cloudBusy = false, cloudNext = null, cloudOffer = null, touched = false;
+  let booting = true; // nothing is saved until the page has finished starting up
+  function persist() { if (booting) return; S.savedAt = Date.now(); touched = true; const str = G.snapshot(S); try { localStorage.setItem(KEY, str); } catch (e) {} pushCloud({ json: str, at: S.savedAt, turn: S.turn }); }
+  function pushCloud(rec) {
+    if (!cloud || cloudBusy) { cloudNext = rec; return; }
+    cloudBusy = true; cloudNext = null;
+    Promise.resolve().then(() => cloud.set(rec)).catch(() => {}).then(() => { cloudBusy = false; if (cloudNext) { const n = cloudNext; setTimeout(() => pushCloud(n), 1500); } });
+  }
+  function adopt(rec) { try { const o = JSON.parse(rec.json); if (!(o && o.ctrl && o.units && o.ctrl.Moscow)) return; booting = true; S = G.migrate(o, D); undo = []; battle = null; railMode = false; $('modal').hidden = true; select(null); boot(); booting = false; cloudNext = null; toast('Saved game restored: ' + G.dateOf(S.turn) + '.'); } catch (e) {} }
+  function save() { if (battle || S.phase === 'soviet') return; persist(); }
   const groups = (us) => { const g = {}; for (const u of us) { const k = u.hvy && u.known ? 'S_hvy' : u.type; (g[k] = g[k] || []).push(u); } return G.ORDER.filter((k) => g[k]).map((k) => [k, g[k]]); };
 
   const SUPC = { full: '#3c9a52', strained: '#f2a93b', out: '#d0281c' };
@@ -1205,8 +1239,11 @@ window.D={"W":1300,"H":1372,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[2
 
   // ---- selection and movement ----
   const pickedIds = () => { const ids = []; if (!sel) return ids; for (const [k, list] of groups(G.movable(S, D, sel))) ids.push(...list.slice(0, pick[k] || 0).map((u) => u.id)); return ids; };
+  let railMode = false;
+  const railIds = () => { const ids = pickedIds(); return S.units[sel].filter((x) => ids.includes(x.id) && G.canRail(S, x)).map((x) => x.id); }; // of the chosen pieces, those that can still entrain
   function destinations() {
     const out = {}, ids = pickedIds(), us = S.units[sel].filter((u) => ids.includes(u.id));
+    if (railMode) { const rd = G.railDests(S, D, sel, railIds()); for (const to in rd) out[to] = 'rail'; return out; }
     for (const to of G.nbrs(D, sel)) if (us.some((u) => !G.blocked(S, D, u, sel, to)))
       out[to] = S.ctrl[to] !== 'A' && G.enemyUnits(S, to, 'A').length ? 'attack' : 'move';
     return out;
@@ -1227,6 +1264,7 @@ window.D={"W":1300,"H":1372,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[2
   const nextBtn = () => { const mv = S.phase === 'move1' || S.phase === 'move2', c = mv ? readyCount() : 0; return mv ? '<button type="button" class="next" id="next"' + (c ? '' : ' disabled') + '>' + (c ? 'Next units to move \u2192 <small>' + c + ' piece' + (c === 1 ? '' : 's') + ' left</small>' : 'All units have moved') + '</button>' : ''; };
   let more = false; // the sheet stays small so the map shows; More opens the detail
   function select(n) {
+    if (n !== sel) railMode = false;
     sel = n; pick = {};
     if (n && (S.phase === 'move1' || S.phase === 'move2')) for (const [k, list] of groups(G.movable(S, D, n))) pick[k] = T[k].air ? 0 : list.length;
     sheet(); draw();
@@ -1235,6 +1273,7 @@ window.D={"W":1300,"H":1372,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[2
     if (!by[n] || by[n].o === 'X') return;
     if (sel && n !== sel && (S.phase === 'move1' || S.phase === 'move2')) {
       const dest = destinations();
+      if (dest[n] === 'rail') { const rid = railIds(), rd = G.railDests(S, D, sel, rid)[n]; undo.push({ txt: G.snapshot(S), sel }); G.railMove(S, D, sel, n, rid); railMode = false; toast('Moved by rail to ' + n + '. ' + (rd.ks.length ? rd.ks.map((k) => G.LINES[k].name).join(' and ') + ' carr' + (rd.ks.length > 1 ? 'y ' : 'ies ') + rd.cost + ' fewer trains next turn.' : 'No cost on home rails.')); save(); select(n); return; }
       if (dest[n]) { undo.push({ txt: G.snapshot(S), sel }); G.move(S, D, sel, n, pickedIds()); select(dest[n] === 'move' && S.ctrl[n] === 'A' && G.movable(S, D, n).length ? n : sel); return; }
     }
     select(n);
@@ -1267,7 +1306,7 @@ window.D={"W":1300,"H":1372,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[2
     if (!sel && S.phase === 'logistics' && !G.SIMPLE) { box.innerHTML = report(); return; }
     box.className = more ? 'open' : '';
     const moreBtn = '<button type="button" id="more" aria-expanded="' + more + '">' + (more ? 'Less' : 'More') + '</button>';
-    if (!sel) { box.innerHTML = '<div class="bar"><h2>Turn ' + S.turn + '</h2><span class="tip">Tap a territory</span>' + moreBtn + '</div><div class="x"><p>Tap one of your territories, choose units, then tap a highlighted neighbour. Yellow is a move, red is an attack. Bright counters can still move; faded ones are done.</p>' + situation() + '<p class="hint">A bar under a counter means supply trouble: <b class="k s">amber</b> strained (attack −1, no exploitation), <b class="k o">red</b> out of supply. Supply follows your pieces as they move: a panzer that outruns it stops and fights weaker at once. When you pick units, a dot on each target shows the supply you would have there. A red ✕ is a rail line cut by partisans; a piece left in a captured territory prevents that. Signs over a name: ' + icHtml('food', FOODC.fresh) + ' food your infantry could live off, with the number of turns it lasts (' + icHtml('food', FOODC.active) + ' amber once they are eating it; no sign means nothing to take) · ' + icHtml('mtn') + ' mountains · ' + icHtml('snow') + ' passes snowed in · ' + icHtml('river') + ' river line · ' + icHtml('marsh') + ' marsh · ' + icHtml('fort') + ' fortress city · ' + icHtml('oil') + ' oilfield · ' + icHtml('part', '#c4281c') + ' track open to partisans because no ground piece stands there (red is a high risk, amber lower); a red ✕ is a cut made this turn. Tap any territory for what each does.</p></div>' + nextBtn() + '<button type="button" class="link x" id="newgame">' + (wipe ? 'Tap again to erase this game and restart' : 'Start a new game') + '</button>'; return; }
+    if (!sel) { box.innerHTML = '<div class="bar"><h2>Turn ' + S.turn + '</h2><span class="tip">Tap a territory</span>' + moreBtn + '</div><div class="x"><p>Tap one of your territories, choose units, then tap a highlighted neighbour. Yellow is a move, red is an attack. Bright counters can still move; faded ones are done.</p>' + situation() + '<p class="hint">A bar under a counter means supply trouble: <b class="k s">amber</b> strained (attack −1, no exploitation), <b class="k o">red</b> out of supply. Supply follows your pieces as they move: a panzer that outruns it stops and fights weaker at once. When you pick units, a dot on each target shows the supply you would have there. A red ✕ is a rail line cut by partisans; a piece left in a captured territory prevents that. Signs over a name: ' + icHtml('food', FOODC.fresh) + ' food your infantry could live off, with the number of turns it lasts (' + icHtml('food', FOODC.active) + ' amber once they are eating it; no sign means nothing to take) · ' + icHtml('mtn') + ' mountains · ' + icHtml('snow') + ' passes snowed in · ' + icHtml('river') + ' river line · ' + icHtml('marsh') + ' marsh · ' + icHtml('fort') + ' fortress city · ' + icHtml('oil') + ' oilfield · ' + icHtml('part', '#c4281c') + ' track open to partisans because no ground piece stands there (red is a high risk, amber lower); a red ✕ is a cut made this turn. Tap any territory for what each does.</p></div>' + nextBtn() + (cloudOffer ? '<button type="button" class="next alt" id="restore">Restore the saved game of ' + G.dateOf(cloudOffer.turn) + '</button>' : '') + '<button type="button" class="link x" id="newgame">' + (wipe ? 'Tap again to erase this game and restart' : 'Start a new game') + '</button>'; return; }
     wipe = false;
     const fgS = fogged(sel);
     const t = by[sel], us = fgS ? [] : S.units[sel], mv = S.phase === 'move1' || S.phase === 'move2', own = S.ctrl[sel] === 'A', sup0 = G.supplyInfo(S, D);
@@ -1290,6 +1329,8 @@ window.D={"W":1300,"H":1372,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[2
       h += '<div class="units">' + (fgS === 'recon' ? '<span>Air reconnaissance reports ' + BAND[G.intel(S, D, sel)] + '.</span>' : fgS ? '<span>No reports. Nothing of yours can see this far.</span>' : us.length ? unitLine(S, us) : '<span>No units here</span>') + '</div>';
       if (own && mv && us.length) { const u = us[0], why = G.nbrs(D, sel).map((to) => G.blocked(S, D, u, sel, to)).find((x) => x && x !== 'Not adjacent'); if (why) h += '<p class="hint">' + why + '.</p>'; }
     }
+    if (own && S.phase === 'move1' && can.length) { const ids = railIds(), n = ids.length ? Object.keys(G.railDests(S, D, sel, ids)).length : 0, ok = S.units[sel].some((x) => G.canRail(S, x)) && G.supplyInfo(S, D).net.has(sel);
+      if (ok) h += '<button type="button" class="next alt" id="rail"' + (n || railMode ? '' : ' disabled') + '>' + (railMode ? 'Cancel rail move' : 'Move by rail\u2026') + '</button><p class="hint' + (railMode ? '' : ' x') + '">' + (railMode ? (n ? 'Tap any highlighted rail territory. ' : 'No rail territory can take them. ') : '') + 'Infantry costs ' + G.RAIL_COST + ' trains and panzers ' + G.RAIL_PZ + ', taken from the lines at both ends next turn. It uses the whole turn. Panzers cannot unload next to the enemy.</p>'; }
     if (G.FOG && G.SIMPLE && S.ctrl[sel] === 'A' && S.phase === 'move1') { const r = G.reconAt(S, sel); if (r.max) h += G.reconOK(S) ? '<button type="button" class="next alt" data-recon="' + sel + '" data-d="1"' + (r.n >= r.max ? ' disabled' : '') + '>Fly reconnaissance (' + r.n + ' of ' + r.max + ' out)</button><p class="hint x">Each aircraft sent sees ' + G.RECON_R + ' territories deep for this turn and supports no battle. It cannot be recalled.</p>' : '<p class="hint">No reconnaissance flights in this weather.</p>'; }
     h += nextBtn();
     if (S.battles[sel]) h += '<p class="hint x"><b>Attacking with:</b> ' + unitLine(S, S.battles[sel]).replace(/<\/?span>/g, ' ') + '</p>';
@@ -1297,6 +1338,8 @@ window.D={"W":1300,"H":1372,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[2
   }
   $('sheet').addEventListener('click', (e) => {
     if (e.target.closest('#more')) { more = !more; return sheet(); }
+    if (e.target.closest('#rail')) { railMode = !railMode; sheet(); return draw(); }
+    if (e.target.closest('#restore')) { const o = cloudOffer; cloudOffer = null; return adopt(o); }
     if (e.target.closest('#next')) return nextReady();
     if (e.target.closest('#toreport')) return select(null);
     if (e.target.closest('#emerg')) return startMeeting(true);
@@ -1471,7 +1514,7 @@ window.D={"W":1300,"H":1372,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[2
   // the supply plan is the even default, signed without asking
   function autoSign() { if (G.SIMPLE && S.phase === 'logistics' && !(S.todt && S.todt.open)) { S.prio = null; G.setPriority(S, D, null); G.signOff(S, D); undo = []; save2(); select(null); } }
   function startMeeting(em) { if (em) S.todt.emTurn = S.turn; G.openMeeting(S, em); save2(); paintMeeting(); }
-  function save2() { try { localStorage.setItem(KEY, G.snapshot(S)); } catch (e) {} }
+  function save2() { persist(); }
   function sovietTurn() {
     const log = G.sovietPhase(S, D).filter((l) => !(G.FOG && l.fog)); seen = { turn: 0, m: {} }; draw();
     $('card').className = ''; $('modal').className = '';
@@ -1502,8 +1545,21 @@ window.D={"W":1300,"H":1372,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[2
   $('fit').addEventListener('click', () => { vb = { x: 0, y: 0, w: D.W, h: D.H }; setVB(); });
   const r0 = svg.getBoundingClientRect(); if (r0.width) vb.h = vb.w * r0.height / r0.width;
   setVB(); select(null);
-  if (S.phase === 'combat1' || S.phase === 'combat2' || S.phase === 'soviet') advance(); // resume a saved game mid-turn
-  else if (S.todt && S.todt.open) paintMeeting(); else if (S.phase === 'logistics' && G.meetingDue(S)) startMeeting(false); else autoSign();
+  function boot() {
+    if (S.phase === 'combat1' || S.phase === 'combat2' || S.phase === 'soviet') advance(); // resume a saved game mid-turn
+    else if (S.todt && S.todt.open) paintMeeting(); else if (S.phase === 'logistics' && G.meetingDue(S)) startMeeting(false); else autoSign();
+  }
+  boot(); booting = false; // starting up is not the player doing anything, so it saves nothing
+  (async () => { // look for a stored game once the page's store answers; never overwrite one the player has not seen
+    try {
+      if (!window.claude || !window.claude.use) return;
+      const db = await window.claude.use('db'); if (!db) return;
+      const ref = db.doc('saves/game'); let rec = null;
+      try { const snap = await ref.get(); if (snap && snap.exists) rec = snap.data(); } catch (e) {}
+      if (rec && rec.json && (rec.at || 0) > (S.savedAt || 0)) { if (!touched) adopt(rec); else if (rec.turn > S.turn) { cloudOffer = { json: rec.json, at: rec.at, turn: rec.turn }; sheet(); toast('A saved game from ' + G.dateOf(rec.turn) + ' was found. Open More to restore it.'); } }
+      cloud = ref; if (cloudNext) pushCloud(cloudNext);
+    } catch (e) {}
+  })();
   window.__dbg = { tap, state: () => S, pos: (n) => { const r = svg.getBoundingClientRect(), s = Math.max(vb.w / r.width, vb.h / r.height), ox = (r.width - vb.w / s) / 2, oy = (r.height - vb.h / s) / 2; return { x: r.left + ox + (by[n].xy[0] - vb.x) / s, y: r.top + oy + (by[n].xy[1] - 30 - vb.y) / s }; } };
 })();
 

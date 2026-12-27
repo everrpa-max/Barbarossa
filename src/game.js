@@ -24,7 +24,7 @@
     WELLS = { Maikop: { n: 1, after: 12 }, Grozny: { n: 2, after: 12 }, Baku: { n: 4, after: 16 } }, // wrecked wells: nothing for half a year, then fuel for the troops on the spot; none reaches the Reich for a year, and then only by tanker from Batumi
     WEAR_MAX = tn('WEAR_MAX', 10), WEAR_REST = 3, FORAGE_TURNS = 2, FORAGE_GEO = tn('FORAGE_GEO', 1);
   const REACH = tn('REACH', 2), CONV = tn('CONV', 1), LUNGE = tn('LUNGE', 0), OOS_NOATT = tn('OOS_NOATT', 1);
-  const RAIL_COST = tn('RAIL_COST', 3), CUT_SEVERS = tn('CUT_SEVERS', 0), CUT_TRAINS = tn('CUT_TRAINS', 2);
+  const RAIL_COST = tn('RAIL_COST', 3), CUT_SEVERS = tn('CUT_SEVERS', 0), CUT_TRAINS = tn('CUT_TRAINS', 2), RAIL_PZ = tn('RAIL_PZ', 6), LIFT_MIN = tn('LIFT_MIN', 3);
   const VICTORY = tn('VICTORY', 0); // no win condition for now: the game simply runs on
   const SIMPLE = tn('SIMPLE', 1); // no logistics step and no production choices: the meeting only reports the pipeline and asks about prisoners
   const FORT_HOLD = tn('FORT_HOLD', 1), FOG = tn('FOG', 1), HEAVY = tn('HEAVY', 1), RECON_R = tn('RECON_R', 3), FHO0 = tn('FHO0', 0.58);
@@ -114,6 +114,7 @@
     if (T.armor && info(D)[to].f.includes('marsh')) return 'Armor cannot enter the marshes';
     if (T.armor && info(D)[to].f.includes('mtn') && s.ctrl[to] !== 'A') return 'Armor cannot fight its way into the mountains';
     if (!T.air && passShut(s, from, to)) return 'The passes are snowed in until May';
+    if (u.railed === s.turn) return 'Just arrived by rail';
     if (T.air && s.ctrl[to] !== 'A') return 'Air units only rebase to friendly territory';
     if (fuelCost(u) > fuelAt(s, from)) return depotOf(from) ? 'No fuel at the ' + LINES[depotOf(from)].name + ' depot' : 'Not enough fuel';
     if (FRONT && !T.air && s.battles[to] && s.battles[to].length >= FRONT) return 'No room: only ' + FRONT + ' pieces can attack one territory';
@@ -143,6 +144,29 @@
       moved.push(u.id);
     }
     return moved;
+  }
+  // rail transfer: pieces already in the field ride between rail territories you hold. It takes their whole turn, and the lines involved carry that many fewer supply trains next turn
+  const railCost = (u) => (TYPES[u.type].armor ? RAIL_PZ : RAIL_COST);
+  const canRail = (s, u) => { const T = TYPES[u.type]; return sideOf(u) === 'A' && !T.air && T.nat !== 'F' && u.steps > 0 && !u.moved && !u.oos && !u.frozen && u.mp > 0; };
+  function railDests(s, D, from, ids) {
+    const out = {}; if (s.phase !== 'move1' || s.ctrl[from] !== 'A' || !ids.length) return out;
+    const us = s.units[from].filter((u) => ids.includes(u.id)); if (us.length !== ids.length || !us.every((u) => canRail(s, u))) return out;
+    const sup = supplyInfo(s, D); if (!sup.net.has(from)) return out;
+    const lines = linePlan(s, D, sup), cost = us.reduce((a, u) => a + railCost(u), 0), armor = us.some((u) => TYPES[u.type].armor), debt = s.railDebt || {};
+    for (const to of sup.net) {
+      if (to === from || s.ctrl[to] !== 'A' || info(D)[to].o === 'F' || info(D)[from].o === 'F') continue; // Finland's railways are not joined to the rest
+      if (armor && nbrs(D, to).some((x) => s.ctrl[x] === 'S')) continue; // tanks unload in the rear
+      const ks = [...new Set([ZONE[from], ZONE[to]].filter(Boolean))];
+      if (ks.some((k) => (debt[k] || 0) + cost > 2 * lines[k].ceiling)) continue; // the line has no more trains to give
+      out[to] = { cost, ks };
+    }
+    return out;
+  }
+  function railMove(s, D, from, to, ids) {
+    const d = railDests(s, D, from, ids)[to]; if (!d) return false;
+    for (const u of s.units[from].filter((x) => ids.includes(x.id))) { s.units[from].splice(s.units[from].indexOf(u), 1); s.units[to].push(u); u.moved = true; u.mp = 0; u.railed = s.turn; delete u.strained; }
+    s.railDebt = s.railDebt || {}; for (const k of d.ks) s.railDebt[k] = (s.railDebt[k] || 0) + d.cost;
+    return true;
   }
   const snapshot = (s) => JSON.stringify(s);
   const restore = (txt) => JSON.parse(txt);
@@ -593,7 +617,7 @@
     if (movedN) log.push({ k: 'sov', text: movedN + ' Soviet pieces move up toward the front.', fog: true });
   }
   function newTurn(s, D) {
-    s.turn++; s.phase = 'move1'; s.battles = {}; s.railUsed = {};
+    s.turn++; s.phase = 'move1'; s.battles = {}; s.railUsed = s.railDebt || {}; s.railDebt = {};
     const converted = autoConvert(s, D);
     if (OIL) { s.wells = s.wells || {}; for (const n in WELLS) { if (s.ctrl[n] === 'A') s.wells[n] = s.wells[n] || s.turn; else delete s.wells[n]; } }
     s.fuel = Math.min(FUEL_CAP, (s.fuel || 0) + fuelIncome(s));
@@ -733,7 +757,7 @@
   // tank wagons are finite: favouring one line shorts the others
   function fuelPlan(s, D) {
     const lines = linePlan(s, D), out = {};
-    for (const k in LINES) { const open = ZONES[k].some((n) => s.ctrl[n] === 'A'); out[k] = { open, lift: open ? Math.max(1, Math.round(lines[k].ceiling * LIFT * (weather(s.turn) === 'winter' ? WINTER_RAIL : 1) * (s.prio ? (s.prio === k ? 1.5 : 0.75) : 1))) : 0, want: 2 * zoneArmor(s, k), have: (s.depot && s.depot[k]) || 0 }; }
+    for (const k in LINES) { const open = ZONES[k].some((n) => s.ctrl[n] === 'A'); out[k] = { open, lift: open ? Math.max(LIFT_MIN, Math.round(lines[k].ceiling * LIFT * (weather(s.turn) === 'winter' ? WINTER_RAIL : 1) * (s.prio ? (s.prio === k ? 1.5 : 0.75) : 1))) : 0, want: 2 * zoneArmor(s, k), have: (s.depot && s.depot[k]) || 0 }; }
     return out;
   }
   function shipFuel(s, D) {
@@ -850,6 +874,6 @@
     if (fixed) { report.arrivals.push(fixed + ' damaged piece' + (fixed > 1 ? 's' : '') + ' repaired'); t.repaired += fixed; }
     t.fx = t.fx.filter((f) => f.until >= s.turn);
   }
-  const api = { CUT_TRAINS, cutsOn, RAIL_COST, railheads, freshInf, detrain, SIMPLE, forageTurns, passShut, OIL, DEPOT_CAP, WELLS, depotOf, fuelAt, fuelParts, fuelPlan, sovDry, wellsLocal, WELL_HOME, FOG, sight, intel, reconAt, setRecon, reconOK, RECON_R, sovTotal, TYPES, ORDER, FIN_OK, newGame, nbrs, sideOf, ground, enemyUnits, val, blocked, movable, move, snapshot, restore, airInRange, startBattle, rollRound, endBattle, nextPhase, supplied, pockets, sovietPhase, newTurn, dateOf, objectives, victory, partisanChance, weather, frontDist, supplyInfo, migrate, forecast, lootState, lootLeft, linePlan, defaultAlloc, supplyStatus, setAlloc, setPriority, signOff, LINES, ZONE, HOME, STOCK_CAP, STOCK_RATE, PROD, PLINES, HIST, AGENDA, minister, speer, costOf, industry, labourBonus, budgetLeft, poolNow, fuelIncome, meetingDue, eta, openMeeting, todtAlloc, pipeOptions, pipeAction, agendaChoose, closeMeeting, powTrains, MAN, fuelCost, FUEL_IN, WEAR_MAX, setRng: (f) => (rng = f) };
+  const api = { railDests, railMove, railCost, canRail, RAIL_PZ, CUT_TRAINS, cutsOn, RAIL_COST, railheads, freshInf, detrain, SIMPLE, forageTurns, passShut, OIL, DEPOT_CAP, WELLS, depotOf, fuelAt, fuelParts, fuelPlan, sovDry, wellsLocal, WELL_HOME, FOG, sight, intel, reconAt, setRecon, reconOK, RECON_R, sovTotal, TYPES, ORDER, FIN_OK, newGame, nbrs, sideOf, ground, enemyUnits, val, blocked, movable, move, snapshot, restore, airInRange, startBattle, rollRound, endBattle, nextPhase, supplied, pockets, sovietPhase, newTurn, dateOf, objectives, victory, partisanChance, weather, frontDist, supplyInfo, migrate, forecast, lootState, lootLeft, linePlan, defaultAlloc, supplyStatus, setAlloc, setPriority, signOff, LINES, ZONE, HOME, STOCK_CAP, STOCK_RATE, PROD, PLINES, HIST, AGENDA, minister, speer, costOf, industry, labourBonus, budgetLeft, poolNow, fuelIncome, meetingDue, eta, openMeeting, todtAlloc, pipeOptions, pipeAction, agendaChoose, closeMeeting, powTrains, MAN, fuelCost, FUEL_IN, WEAR_MAX, setRng: (f) => (rng = f) };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Game = api;
 })(typeof window !== 'undefined' ? window : globalThis);

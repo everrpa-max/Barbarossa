@@ -89,7 +89,17 @@
   // ---- game state ----
   let S = load() || G.newGame(D), undo = [], sel = null, pick = {}, battle = null, wipe = false;
   function load() { try { const o = JSON.parse(localStorage.getItem(KEY) || 'null'); return o && o.ctrl && o.units && o.ctrl.Moscow ? G.migrate(o, D) : null; } catch (e) { return null; } }
-  function save() { if (battle || S.phase === 'soviet') return; try { localStorage.setItem(KEY, G.snapshot(S)); } catch (e) {} }
+  // saves go to this device and, when the page is allowed to, to the artifact's own store, which survives updates and other devices
+  let cloud = null, cloudBusy = false, cloudNext = null, cloudOffer = null, touched = false;
+  let booting = true; // nothing is saved until the page has finished starting up
+  function persist() { if (booting) return; S.savedAt = Date.now(); touched = true; const str = G.snapshot(S); try { localStorage.setItem(KEY, str); } catch (e) {} pushCloud({ json: str, at: S.savedAt, turn: S.turn }); }
+  function pushCloud(rec) {
+    if (!cloud || cloudBusy) { cloudNext = rec; return; }
+    cloudBusy = true; cloudNext = null;
+    Promise.resolve().then(() => cloud.set(rec)).catch(() => {}).then(() => { cloudBusy = false; if (cloudNext) { const n = cloudNext; setTimeout(() => pushCloud(n), 1500); } });
+  }
+  function adopt(rec) { try { const o = JSON.parse(rec.json); if (!(o && o.ctrl && o.units && o.ctrl.Moscow)) return; booting = true; S = G.migrate(o, D); undo = []; battle = null; railMode = false; $('modal').hidden = true; select(null); boot(); booting = false; cloudNext = null; toast('Saved game restored: ' + G.dateOf(S.turn) + '.'); } catch (e) {} }
+  function save() { if (battle || S.phase === 'soviet') return; persist(); }
   const groups = (us) => { const g = {}; for (const u of us) { const k = u.hvy && u.known ? 'S_hvy' : u.type; (g[k] = g[k] || []).push(u); } return G.ORDER.filter((k) => g[k]).map((k) => [k, g[k]]); };
 
   const SUPC = { full: '#3c9a52', strained: '#f2a93b', out: '#d0281c' };
@@ -165,8 +175,11 @@
 
   // ---- selection and movement ----
   const pickedIds = () => { const ids = []; if (!sel) return ids; for (const [k, list] of groups(G.movable(S, D, sel))) ids.push(...list.slice(0, pick[k] || 0).map((u) => u.id)); return ids; };
+  let railMode = false;
+  const railIds = () => { const ids = pickedIds(); return S.units[sel].filter((x) => ids.includes(x.id) && G.canRail(S, x)).map((x) => x.id); }; // of the chosen pieces, those that can still entrain
   function destinations() {
     const out = {}, ids = pickedIds(), us = S.units[sel].filter((u) => ids.includes(u.id));
+    if (railMode) { const rd = G.railDests(S, D, sel, railIds()); for (const to in rd) out[to] = 'rail'; return out; }
     for (const to of G.nbrs(D, sel)) if (us.some((u) => !G.blocked(S, D, u, sel, to)))
       out[to] = S.ctrl[to] !== 'A' && G.enemyUnits(S, to, 'A').length ? 'attack' : 'move';
     return out;
@@ -187,6 +200,7 @@
   const nextBtn = () => { const mv = S.phase === 'move1' || S.phase === 'move2', c = mv ? readyCount() : 0; return mv ? '<button type="button" class="next" id="next"' + (c ? '' : ' disabled') + '>' + (c ? 'Next units to move \u2192 <small>' + c + ' piece' + (c === 1 ? '' : 's') + ' left</small>' : 'All units have moved') + '</button>' : ''; };
   let more = false; // the sheet stays small so the map shows; More opens the detail
   function select(n) {
+    if (n !== sel) railMode = false;
     sel = n; pick = {};
     if (n && (S.phase === 'move1' || S.phase === 'move2')) for (const [k, list] of groups(G.movable(S, D, n))) pick[k] = T[k].air ? 0 : list.length;
     sheet(); draw();
@@ -195,6 +209,7 @@
     if (!by[n] || by[n].o === 'X') return;
     if (sel && n !== sel && (S.phase === 'move1' || S.phase === 'move2')) {
       const dest = destinations();
+      if (dest[n] === 'rail') { const rid = railIds(), rd = G.railDests(S, D, sel, rid)[n]; undo.push({ txt: G.snapshot(S), sel }); G.railMove(S, D, sel, n, rid); railMode = false; toast('Moved by rail to ' + n + '. ' + (rd.ks.length ? rd.ks.map((k) => G.LINES[k].name).join(' and ') + ' carr' + (rd.ks.length > 1 ? 'y ' : 'ies ') + rd.cost + ' fewer trains next turn.' : 'No cost on home rails.')); save(); select(n); return; }
       if (dest[n]) { undo.push({ txt: G.snapshot(S), sel }); G.move(S, D, sel, n, pickedIds()); select(dest[n] === 'move' && S.ctrl[n] === 'A' && G.movable(S, D, n).length ? n : sel); return; }
     }
     select(n);
@@ -227,7 +242,7 @@
     if (!sel && S.phase === 'logistics' && !G.SIMPLE) { box.innerHTML = report(); return; }
     box.className = more ? 'open' : '';
     const moreBtn = '<button type="button" id="more" aria-expanded="' + more + '">' + (more ? 'Less' : 'More') + '</button>';
-    if (!sel) { box.innerHTML = '<div class="bar"><h2>Turn ' + S.turn + '</h2><span class="tip">Tap a territory</span>' + moreBtn + '</div><div class="x"><p>Tap one of your territories, choose units, then tap a highlighted neighbour. Yellow is a move, red is an attack. Bright counters can still move; faded ones are done.</p>' + situation() + '<p class="hint">A bar under a counter means supply trouble: <b class="k s">amber</b> strained (attack −1, no exploitation), <b class="k o">red</b> out of supply. Supply follows your pieces as they move: a panzer that outruns it stops and fights weaker at once. When you pick units, a dot on each target shows the supply you would have there. A red ✕ is a rail line cut by partisans; a piece left in a captured territory prevents that. Signs over a name: ' + icHtml('food', FOODC.fresh) + ' food your infantry could live off, with the number of turns it lasts (' + icHtml('food', FOODC.active) + ' amber once they are eating it; no sign means nothing to take) · ' + icHtml('mtn') + ' mountains · ' + icHtml('snow') + ' passes snowed in · ' + icHtml('river') + ' river line · ' + icHtml('marsh') + ' marsh · ' + icHtml('fort') + ' fortress city · ' + icHtml('oil') + ' oilfield · ' + icHtml('part', '#c4281c') + ' track open to partisans because no ground piece stands there (red is a high risk, amber lower); a red ✕ is a cut made this turn. Tap any territory for what each does.</p></div>' + nextBtn() + '<button type="button" class="link x" id="newgame">' + (wipe ? 'Tap again to erase this game and restart' : 'Start a new game') + '</button>'; return; }
+    if (!sel) { box.innerHTML = '<div class="bar"><h2>Turn ' + S.turn + '</h2><span class="tip">Tap a territory</span>' + moreBtn + '</div><div class="x"><p>Tap one of your territories, choose units, then tap a highlighted neighbour. Yellow is a move, red is an attack. Bright counters can still move; faded ones are done.</p>' + situation() + '<p class="hint">A bar under a counter means supply trouble: <b class="k s">amber</b> strained (attack −1, no exploitation), <b class="k o">red</b> out of supply. Supply follows your pieces as they move: a panzer that outruns it stops and fights weaker at once. When you pick units, a dot on each target shows the supply you would have there. A red ✕ is a rail line cut by partisans; a piece left in a captured territory prevents that. Signs over a name: ' + icHtml('food', FOODC.fresh) + ' food your infantry could live off, with the number of turns it lasts (' + icHtml('food', FOODC.active) + ' amber once they are eating it; no sign means nothing to take) · ' + icHtml('mtn') + ' mountains · ' + icHtml('snow') + ' passes snowed in · ' + icHtml('river') + ' river line · ' + icHtml('marsh') + ' marsh · ' + icHtml('fort') + ' fortress city · ' + icHtml('oil') + ' oilfield · ' + icHtml('part', '#c4281c') + ' track open to partisans because no ground piece stands there (red is a high risk, amber lower); a red ✕ is a cut made this turn. Tap any territory for what each does.</p></div>' + nextBtn() + (cloudOffer ? '<button type="button" class="next alt" id="restore">Restore the saved game of ' + G.dateOf(cloudOffer.turn) + '</button>' : '') + '<button type="button" class="link x" id="newgame">' + (wipe ? 'Tap again to erase this game and restart' : 'Start a new game') + '</button>'; return; }
     wipe = false;
     const fgS = fogged(sel);
     const t = by[sel], us = fgS ? [] : S.units[sel], mv = S.phase === 'move1' || S.phase === 'move2', own = S.ctrl[sel] === 'A', sup0 = G.supplyInfo(S, D);
@@ -250,6 +265,8 @@
       h += '<div class="units">' + (fgS === 'recon' ? '<span>Air reconnaissance reports ' + BAND[G.intel(S, D, sel)] + '.</span>' : fgS ? '<span>No reports. Nothing of yours can see this far.</span>' : us.length ? unitLine(S, us) : '<span>No units here</span>') + '</div>';
       if (own && mv && us.length) { const u = us[0], why = G.nbrs(D, sel).map((to) => G.blocked(S, D, u, sel, to)).find((x) => x && x !== 'Not adjacent'); if (why) h += '<p class="hint">' + why + '.</p>'; }
     }
+    if (own && S.phase === 'move1' && can.length) { const ids = railIds(), n = ids.length ? Object.keys(G.railDests(S, D, sel, ids)).length : 0, ok = S.units[sel].some((x) => G.canRail(S, x)) && G.supplyInfo(S, D).net.has(sel);
+      if (ok) h += '<button type="button" class="next alt" id="rail"' + (n || railMode ? '' : ' disabled') + '>' + (railMode ? 'Cancel rail move' : 'Move by rail\u2026') + '</button><p class="hint' + (railMode ? '' : ' x') + '">' + (railMode ? (n ? 'Tap any highlighted rail territory. ' : 'No rail territory can take them. ') : '') + 'Infantry costs ' + G.RAIL_COST + ' trains and panzers ' + G.RAIL_PZ + ', taken from the lines at both ends next turn. It uses the whole turn. Panzers cannot unload next to the enemy.</p>'; }
     if (G.FOG && G.SIMPLE && S.ctrl[sel] === 'A' && S.phase === 'move1') { const r = G.reconAt(S, sel); if (r.max) h += G.reconOK(S) ? '<button type="button" class="next alt" data-recon="' + sel + '" data-d="1"' + (r.n >= r.max ? ' disabled' : '') + '>Fly reconnaissance (' + r.n + ' of ' + r.max + ' out)</button><p class="hint x">Each aircraft sent sees ' + G.RECON_R + ' territories deep for this turn and supports no battle. It cannot be recalled.</p>' : '<p class="hint">No reconnaissance flights in this weather.</p>'; }
     h += nextBtn();
     if (S.battles[sel]) h += '<p class="hint x"><b>Attacking with:</b> ' + unitLine(S, S.battles[sel]).replace(/<\/?span>/g, ' ') + '</p>';
@@ -257,6 +274,8 @@
   }
   $('sheet').addEventListener('click', (e) => {
     if (e.target.closest('#more')) { more = !more; return sheet(); }
+    if (e.target.closest('#rail')) { railMode = !railMode; sheet(); return draw(); }
+    if (e.target.closest('#restore')) { const o = cloudOffer; cloudOffer = null; return adopt(o); }
     if (e.target.closest('#next')) return nextReady();
     if (e.target.closest('#toreport')) return select(null);
     if (e.target.closest('#emerg')) return startMeeting(true);
@@ -431,7 +450,7 @@
   // the supply plan is the even default, signed without asking
   function autoSign() { if (G.SIMPLE && S.phase === 'logistics' && !(S.todt && S.todt.open)) { S.prio = null; G.setPriority(S, D, null); G.signOff(S, D); undo = []; save2(); select(null); } }
   function startMeeting(em) { if (em) S.todt.emTurn = S.turn; G.openMeeting(S, em); save2(); paintMeeting(); }
-  function save2() { try { localStorage.setItem(KEY, G.snapshot(S)); } catch (e) {} }
+  function save2() { persist(); }
   function sovietTurn() {
     const log = G.sovietPhase(S, D).filter((l) => !(G.FOG && l.fog)); seen = { turn: 0, m: {} }; draw();
     $('card').className = ''; $('modal').className = '';
@@ -462,7 +481,20 @@
   $('fit').addEventListener('click', () => { vb = { x: 0, y: 0, w: D.W, h: D.H }; setVB(); });
   const r0 = svg.getBoundingClientRect(); if (r0.width) vb.h = vb.w * r0.height / r0.width;
   setVB(); select(null);
-  if (S.phase === 'combat1' || S.phase === 'combat2' || S.phase === 'soviet') advance(); // resume a saved game mid-turn
-  else if (S.todt && S.todt.open) paintMeeting(); else if (S.phase === 'logistics' && G.meetingDue(S)) startMeeting(false); else autoSign();
+  function boot() {
+    if (S.phase === 'combat1' || S.phase === 'combat2' || S.phase === 'soviet') advance(); // resume a saved game mid-turn
+    else if (S.todt && S.todt.open) paintMeeting(); else if (S.phase === 'logistics' && G.meetingDue(S)) startMeeting(false); else autoSign();
+  }
+  boot(); booting = false; // starting up is not the player doing anything, so it saves nothing
+  (async () => { // look for a stored game once the page's store answers; never overwrite one the player has not seen
+    try {
+      if (!window.claude || !window.claude.use) return;
+      const db = await window.claude.use('db'); if (!db) return;
+      const ref = db.doc('saves/game'); let rec = null;
+      try { const snap = await ref.get(); if (snap && snap.exists) rec = snap.data(); } catch (e) {}
+      if (rec && rec.json && (rec.at || 0) > (S.savedAt || 0)) { if (!touched) adopt(rec); else if (rec.turn > S.turn) { cloudOffer = { json: rec.json, at: rec.at, turn: rec.turn }; sheet(); toast('A saved game from ' + G.dateOf(rec.turn) + ' was found. Open More to restore it.'); } }
+      cloud = ref; if (cloudNext) pushCloud(cloudNext);
+    } catch (e) {}
+  })();
   window.__dbg = { tap, state: () => S, pos: (n) => { const r = svg.getBoundingClientRect(), s = Math.max(vb.w / r.width, vb.h / r.height), ox = (r.width - vb.w / s) / 2, oy = (r.height - vb.h / s) / 2; return { x: r.left + ox + (by[n].xy[0] - vb.x) / s, y: r.top + oy + (by[n].xy[1] - 30 - vb.y) / s }; } };
 })();

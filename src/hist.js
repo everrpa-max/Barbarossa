@@ -22,6 +22,8 @@ const CAP = {
 };
 const LOSS = { Rostov: 12, Tikhvin: 13, Kalinin: 13, Kaluga: 14 }, RECAP = { Rostov: 29 };
 const TRY = { Leningrad: [6, 7], Tula: [10, 12], Stalingrad: [32, 37], Grozny: [33, 35] }; // attacked, never taken
+// encirclements the map can show: these are left alone until the ring closes round them (or the date passes), and anything already cut off is left to surrender
+const BYPASS = !process.env.POCKET ? {} : { Bialystok: 3, Grodno: 3, Vinnitsa: 6, Kiev: 9, Bryansk: 10, Odessa: 9 };
 const inH = (n, t) => CAP[n] !== undefined && CAP[n] <= t && !(LOSS[n] !== undefined && LOSS[n] <= t && !(RECAP[n] !== undefined && RECAP[n] <= t));
 const trying = (n, t) => TRY[n] && t >= TRY[n][0] && t <= TRY[n][1];
 
@@ -79,8 +81,9 @@ const HIST = {
   });
 
   function plan(s, exploit) {
-    const t = s.turn, tgt = (n) => by[n].o === 'S' && s.ctrl[n] === 'S' && (inH(n, t) || trying(n, t));
-    const stage = (n) => tgt(n) || (by[n].o === 'S' && s.ctrl[n] === 'S' && inH(n, t + 1));
+    const t = s.turn, sup = G.supplied(s, D, 'S'), skip = (n) => (BYPASS[n] && t < BYPASS[n]) || (process.env.POCKET && !sup.has(n) && s.units[n].length);
+    const tgt = (n) => by[n].o === 'S' && s.ctrl[n] === 'S' && (inH(n, t) || trying(n, t)) && !skip(n);
+    const stage = (n) => tgt(n) || (by[n].o === 'S' && s.ctrl[n] === 'S' && inH(n, t + 1) && !skip(n));
     const goals = D.T.map((x) => x.n).filter(stage);
     const pass = (x) => s.ctrl[x] === 'A' || stage(x);
     const dz = {}; for (const z of ['N', 'C', 'S', 'K']) { const g = goals.filter((n) => zoneOf(n) === z); dz[z] = g.length ? bfsFrom(g, pass) : null; }
@@ -150,7 +153,7 @@ const HIST = {
       const extra = D.T.filter((x) => x.o === 'S' && s.ctrl[x.n] === 'A' && !inH(x.n, t)).length;
       for (const n of due) if (s.ctrl[n] !== 'A') late[n] = (late[n] || 0) + 1;
       for (const n of KEY) if (s.ctrl[n] === 'A' && !game.cur[n]) game.cur[n] = t;
-      rows.push({ all: sovAll(s), late, g: now / g0, sv: sovN(s) / f0, gLost: gLost / g0, sLost: s.lost.S / s0, tempo: held / due.length, extra, mosc: s.ctrl.Moscow === 'A', len: s.ctrl.Leningrad === 'A' });
+      rows.push({ all: sovAll(s), late, g: now / g0, sv: sovN(s) / f0, gLost: gLost / g0, sLost: s.lost.S / s0, surr: s.lost.surr / s0, tempo: held / due.length, extra, mosc: s.ctrl.Moscow === 'A', len: s.ctrl.Leningrad === 'A' });
       G.newTurn(s, D); prev = gSteps(s);
     }
     return rows;
@@ -169,6 +172,7 @@ const HIST = {
   });
   { const L = {}; for (const r of res) for (const n in r[TURNS - 1].late) L[n] = (L[n] || 0) + r[TURNS - 1].late[n] / N; console.log('most overdue (average fortnights not held when history held it): ' + Object.keys(L).sort((a, b) => L[b] - L[a]).slice(0, 12).map((n) => n + ' ' + L[n].toFixed(1)).join(', ')); }
   console.log('key cities, % of games taken and average fortnight (history): ' + KEY.map((n) => { const g = game.all.filter((c) => c[n]); return n + ' ' + Math.round(g.length / N * 100) + '% t' + (g.length ? (g.reduce((a, c) => a + c[n], 0) / g.length).toFixed(1) : '-') + ' (' + (CAP[n] || '-') + ')'; }).join(', '));
+  console.log('Soviet pieces surrendered, % of 22 June strength, by quarter: ' + Q.map(([nm, a, b]) => Math.round(mean((r) => r[b - 1].surr - (a > 1 ? r[a - 2].surr : 0)) * 100)).join(', ') + '  | share of all Soviet losses: ' + Q.map(([nm, a, b]) => Math.round(mean((r) => r[b - 1].surr - (a > 1 ? r[a - 2].surr : 0)) / mean((r) => r[b - 1].sLost - (a > 1 ? r[a - 2].sLost : 0)) * 100)).join(', '));
   console.log('Soviet pieces on the whole map at the end of each quarter: ' + Q.map(([nm, a, b]) => Math.round(mean((r) => r[b - 1].all))).join(', '));
   console.log('all figures are % of each side\'s strength on 22 June 1941');
   console.log('Moscow fell in ' + Math.round(mean((r) => (r.some((x) => x.mosc) ? 1 : 0)) * 100) + '% of games, Leningrad in ' + Math.round(mean((r) => (r.some((x) => x.len) ? 1 : 0)) * 100) + '%; territories held beyond history at the end: ' + mean((r) => r[TURNS - 1].extra).toFixed(1));

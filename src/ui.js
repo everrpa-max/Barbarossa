@@ -121,6 +121,8 @@
       a: 'M-9.6,2.2h10.2a1.7,1.7 0 0 1 0,3.4h-10.2a1.7,1.7 0 0 1 0,-3.4zM-9,-0.6h9l0.8,2.2h-10.4zM-7.6,-4.4h4.6l0.8,1.2h3.6v1.1h-3.4v1.5h-5.6z',
       air: 'M-4.5,-6.6l1,2.6v2.2l4.6,1.6v1.5l-4.6,-0.5v2.6l1.9,1.3v1.1l-2.9,-0.6l-2.9,0.6v-1.1l1.9,-1.3v-2.6l-4.6,0.5v-1.5l4.6,-1.6v-2.2z',
       i: 'M-9.3,1.2c-0.2,-7.6 9.4,-7.6 9.4,-0.6l1,2.3h-4.2l-0.6,-1.4h-5.3zM-8.2,2.6h3.6l0.5,1.3h-4.1zM-7.8,4.7h3.9v0.9h-3.9z' };
+    GLYPH.sec = 'M-9.4,-5.2h9.6v4.6c0,3.6 -2.6,5.2 -4.8,6.2c-2.2,-1 -4.8,-2.6 -4.8,-6.2zM-6.2,-1.2h3.2M-4.6,-2.8v3.2';
+    if (k === 'sec') { el('path', { d: GLYPH.sec.split('M-6.2')[0], fill: '#fff' }, g); el('path', { d: 'M-6.4,-1.4h3.6M-4.6,-3.2v3.6', stroke: '#6f7a5c', 'stroke-width': 1.1, fill: 'none' }, g); return; }
     el('path', { d: GLYPH[k === 'a' || k === 'air' ? k : 'i'], fill: '#fff' }, g); }
   let vis = null, seen = { turn: 0, m: {} };
   const fogged = (n) => (vis && S.ctrl[n] === 'S' && vis[n] !== 'contact' ? vis[n] || 'none' : null);
@@ -128,7 +130,7 @@
   function counter(x, y, type, us, cls, sup) {
     const t = T[type], g = el('g', { class: 'c ' + (cls || ''), transform: 'translate(' + x + ',' + y + ')' }, gU);
     el('rect', { x: -10, y: -6.5, width: 22, height: 16, rx: 2, class: 'csh' }, g);
-    el('rect', { x: -11, y: -8, width: 22, height: 16, rx: 2, fill: CC[t.nat], class: 'cr' }, g);
+    el('rect', { x: -11, y: -8, width: 22, height: 16, rx: 2, fill: t.col || CC[t.nat], class: 'cr' }, g);
     glyph(t.k, g);
     el('line', { x1: 1.6, x2: 1.6, y1: -6, y2: 6, stroke: '#fff', 'stroke-width': 0.5, opacity: 0.35 }, g);
     el('text', { x: 6.3, y: 4, 'text-anchor': 'middle', class: 'cn' }, g).textContent = us.length;
@@ -420,21 +422,19 @@
     h += '<li>Losses so far: ' + S.lost.A + ' of your pieces destroyed. Soviet: ' + S.lost.S + ', of which ' + S.lost.surr + ' surrendered.</li>';
     if (G.FOG && S.fho) h += '<li>Foreign Armies East now puts the Red Army at about ' + S.fho.est + ' pieces' + (S.fho.prev !== null && S.fho.prev !== S.fho.est ? ', revised from ' + S.fho.prev : '') + '.</li>';
     if (G.OIL) { const f = G.fuelParts(S); h += '<li>Fuel: Reich stock ' + S.fuel + ', income ' + G.fuelIncome(S) + ' a turn' + (f.raid ? ' (Soviet bombers in Crimea are costing Ploesti ' + f.raid + ')' : '') + '.</li>'; }
-    h += '</ul><h3>In the pipeline</h3>';
-    { const ev = t.orders.map((o) => ({ at: o.arrive, k: o.k })); for (const k of ['pz', 'inf', 'air']) if (t.builds[k] && G.eta(S, k)) ev.push({ at: G.eta(S, k), k });
-      if (ev.length) { const span = Math.max(8, ...ev.map((e) => e.at - S.turn)), W2 = 330, x = (turn) => W2 - 30 - (W2 - 46) * (turn - S.turn) / span, KC = { pz: '#3f4a52', inf: '#6f7a52', air: '#3f5f86', rep: '#8d8676', rail: '#7a4fa3', depot: '#8a5a2b', fuel: '#b98f1f' }, KN = { pz: 'Pz', inf: 'Inf', air: 'Air', rep: 'Rep', rail: 'Rail', depot: 'Dep', fuel: 'Fuel' }, at = {};
-        let g = '<svg class="tl" viewBox="0 0 ' + W2 + ' 74" role="img" aria-label="Pipeline: weeks until each delivery reaches the front"><line class="ax" x1="12" x2="' + (W2 - 16) + '" y1="52" y2="52"/><path d="M' + (W2 - 16) + ' 47l9 5l-9 5z" fill="#20262b"/>';
-        for (let k = 0; k <= span; k += 2) g += '<line class="tk" x1="' + x(S.turn + k) + '" x2="' + x(S.turn + k) + '" y1="8" y2="56"/><text x="' + x(S.turn + k) + '" y="68" text-anchor="middle">' + (k ? k * 2 + ' wk' : 'Front') + '</text>';
-        for (const e of ev.sort((a, b) => a.at - b.at)) { const n = at[e.at] = (at[e.at] || 0) + 1, cx = x(e.at), cy = 52 - n * 13 + 3; g += '<rect x="' + (cx - 13) + '" y="' + (cy - 6) + '" width="26" height="11" fill="' + (KC[e.k] || '#20262b') + '"/><text class="lbl" x="' + cx + '" y="' + (cy + 2.5) + '" text-anchor="middle" style="fill:#fff">' + (KN[e.k] || e.k) + '</text>'; }
-        h += g + '</svg>'; } }
+    h += '</ul><h3>On the way</h3>';
+    const KEY2 = { G_pz: ['Pz', '#3f4a52'], G_inf: ['Inf', '#6f7a52'], G_res: ['Res', '#77838a'], G_air: ['Air', '#3f5f86'], I_inf: ['It', '#6b5b8a'], H_inf: ['Hu', '#55702f'], R_inf: ['Ro', '#8a6d1f'] };
+    const all = G.upcoming(S), soon = all.filter((o) => o.arrive - S.turn <= 8);
+    if (soon.length) { const span = 8, W2 = 330, x = (turn) => W2 - 30 - (W2 - 46) * (turn - S.turn) / span, at = {};
+      let g = '<svg class="tl" viewBox="0 0 ' + W2 + ' 74" role="img" aria-label="Weeks until each arrival reaches the front"><line class="ax" x1="12" x2="' + (W2 - 16) + '" y1="52" y2="52"/><path d="M' + (W2 - 16) + ' 47l9 5l-9 5z" fill="#20262b"/>';
+      for (let k = 0; k <= span; k += 2) g += '<line class="tk" x1="' + x(S.turn + k) + '" x2="' + x(S.turn + k) + '" y1="8" y2="56"/><text x="' + x(S.turn + k) + '" y="68" text-anchor="middle">' + (k ? k * 2 + ' wk' : 'Front') + '</text>';
+      for (const e of soon) for (let i = 0; i < e.n; i++) { const n = at[e.arrive] = (at[e.arrive] || 0) + 1, cx = x(e.arrive), cy = 52 - n * 13 + 3, K = KEY2[e.type] || [e.type, '#20262b']; g += '<rect x="' + (cx - 13) + '" y="' + (cy - 6) + '" width="26" height="11" fill="' + K[1] + '"/><text class="lbl" x="' + cx + '" y="' + (cy + 2.5) + '" text-anchor="middle" style="fill:#fff">' + K[0] + '</text>'; }
+      h += g + '</svg>'; }
     h += '<ul class="plain pipe">';
-    const orders = t.orders.slice().sort((a, b) => a.arrive - b.arrive);
-    for (const o of orders) { const what = o.k === 'rep' ? 'Repairs: ' + [o.pts ? o.pts + ' point' + (o.pts > 1 ? 's' : '') : '', o.pz ? o.pz + ' panzer step' + (o.pz > 1 ? 's' : '') : ''].filter(Boolean).join(', ') : o.k === 'rail' ? o.n + ' train' + (o.n > 1 ? 's' : '') + ' and capacity, ' + G.LINES[o.line].name + ' line' : o.k === 'depot' ? 'Depots: +' + o.n + ' capacity, ' + G.LINES[o.line].name + ' line' : o.n + ' ' + T[G.PROD[o.k].type].n + ' piece' + (o.n > 1 ? 's' : '') + ' at ' + (o.dest || t.dest);
-      h += '<li><b>' + (o.est && !o.slipped ? 'est. ' : '') + d(o.arrive) + '</b> ' + what + (o.slipped ? ' <small>(slipped a month)</small>' : '') + '</li>'; }
-    for (const k of ['pz', 'inf', 'air']) { const b = t.builds[k]; if (!b) continue; const e = G.eta(S, k), P = G.PROD[k];
-      h += '<li><b>' + (e ? d(e) + ' at the earliest' : 'Stalled') + '</b> ' + T[P.type].n + ' piece under construction, ' + Math.min(b.paid, G.costOf(S, k)) + ' of ' + G.costOf(S, k) + ' points paid</li>'; }
-    if (!orders.length && !['pz', 'inf', 'air'].some((k) => t.builds[k])) h += '<li>Nothing is on order.</li>';
-    h += '</ul><p class="hint">Production follows the standing plan. Industry ' + G.industry(S) + ', manpower pool ' + G.poolNow(S) + '.</p>';
+    for (const o of soon) h += '<li><b>' + d(o.arrive) + '</b> ' + o.n + ' ' + T[o.type].n + ' piece' + (o.n > 1 ? 's' : '') + ' at ' + o.at + (T[o.type].air ? ' <small>(only to make good losses)</small>' : '') + '</li>';
+    if (!soon.length) h += '<li>Nothing arrives in the next four months.</li>';
+    if (all.length > soon.length) h += '<li><small>' + (all.length - soon.length) + ' more deliveries are scheduled after ' + d(S.turn + 8) + '.</small></li>';
+    h += '</ul><p class="hint">Replacements in hand: ' + Math.floor(t.credit.inf || 0) + ' infantry step' + (Math.floor(t.credit.inf || 0) === 1 ? '' : 's') + ', ' + Math.floor(t.credit.tank || 0) + ' panzer. About two men in three lost are replaced, and one tank in ' + (S.turn < 21 ? 'four' : 'two') + '. They go to damaged pieces that are in supply.</p>';
     h += '<div class="item"><h3>Prisoners of war' + (p.held ? ': ' + p.held + ' piece' + (p.held === 1 ? '' : 's') + ' held' : '') + '</h3><p>' + (p.chosen ? (p.policy === 'feed' ? 'You are feeding them and moving them west: ' + G.powTrains(S) + ' train' + (G.powTrains(S) === 1 ? '' : 's') + ' a turn, ' + p.moving.reduce((a, m) => a + m.n, 0) + ' pieces on the way, ' + p.labour + ' at work (+' + G.labourBonus(S) + ' Industry).' : 'They are held in open camps with almost no food. ' + (p.dead ? p.dead + ' piece' + (p.dead === 1 ? ' has' : 's have') + ' died there.' : '')) + ' You may change the order.' : A.text) + '</p>' + A.opts.map(([v, n, note]) => '<button type="button" data-m="pow" data-v="' + v + '" class="opt' + (p.chosen && p.policy === v ? ' on' : '') + '"><b>' + n + '</b><span>' + note + '</span></button>').join('') + '</div>';
     h += '<div class="sig"><i>' + who.split(' ').pop() + '</i>' + who + ', Reich Minister</div>';
     h += '<div class="btns"><button type="button" class="pri" data-m="close"' + (p.chosen ? '' : ' disabled') + '>' + (p.chosen ? 'Noted' : 'Give an order on the prisoners to finish') + '</button></div>';

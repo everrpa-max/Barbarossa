@@ -11,10 +11,13 @@
     S_mech: { n: 'Mechanized', a: 2, d: 2, m: 2, steps: 1, side: 'S', nat: 'S', k: 'a', armor: 1 },
     S_hvy: { n: 'Heavy tanks', a: 2, d: 3, m: 2, steps: 1, side: 'S', nat: 'S', k: 'a', armor: 1 }, // display only: a mechanized piece with u.hvy, once identified
     S_fe: { n: 'Far East rifle', a: 2, d: 3, m: 1, steps: 2, side: 'S', nat: 'S', k: 'i', elite: 1 },
+    G_res: { n: 'Reserve infantry', a: 1, d: 2, m: 1, steps: 1, side: 'A', nat: 'G', k: 'i', col: '#77838a' }, // occupation and emergency divisions: thin on guns, transport and training
+    G_sec: { n: 'Security', a: 0, d: 1, m: 1, steps: 1, side: 'A', nat: 'G', k: 'sec', sec: 1, col: '#6f7a5c' }, // rear-area troops: they hold the railways, they do not fight the Red Army
+    H_inf: { n: 'Hungarian infantry', a: 1, d: 2, m: 1, steps: 1, side: 'A', nat: 'H', k: 'i' },
     I_inf: { n: 'Italian infantry', a: 1, d: 2, m: 1, steps: 1, side: 'A', nat: 'I', k: 'i' },
   };
-  const ORDER = ['G_pz', 'G_inf', 'G_air', 'F_inf', 'R_inf', 'I_inf', 'H_mob', 'S_hvy', 'S_mech', 'S_fe', 'S_rifle'];
-  const SETUP_MAP = { i: 'G_inf', a: 'G_pz', r: 'R_inf', f: 'F_inf', h: 'H_mob', air: 'G_air' };
+  const ORDER = ['G_pz', 'G_inf', 'G_res', 'G_sec', 'G_air', 'F_inf', 'R_inf', 'I_inf', 'H_mob', 'H_inf', 'S_hvy', 'S_mech', 'S_fe', 'S_rifle'];
+  const SETUP_MAP = { i: 'G_inf', a: 'G_pz', r: 'R_inf', f: 'F_inf', h: 'H_mob', air: 'G_air', sec: 'G_sec' };
   const LATE = ['Iasi', 'Galati', 'Bucharest', 'Hungary', 'Helsinki', 'Finnish Karelia', 'Kajaani']; // fronts that open on turn 2
   const FIN_OK = ['Helsinki', 'Finnish Karelia', 'Kajaani', 'Vyborg', 'Petrozavodsk', 'Medvezhyegorsk'];
   const SURRENDER = 0.67;
@@ -34,7 +37,16 @@
   const LINES = { N: { name: 'North', pool: 1 }, C: { name: 'Centre', pool: 1 }, S: { name: 'South', pool: 1 }, K: { name: 'Caucasus', pool: 1 } }; // the Caucasus hangs off one track through Rostov
   const HOME = { 'East Prussia': 'N', Suwalki: 'C', Warsaw: 'C', Siedlce: 'C', Lublin: 'S', Rzeszow: 'S', Hungary: 'S', Iasi: 'S', Galati: 'S', Ploesti: 'S', Bucharest: 'S', Constanta: 'S', Helsinki: 'N', 'Finnish Karelia': 'N', Kajaani: 'N' }; // Romanian, Hungarian and Italian units count as German for supply, on the South line; Finns are exempt
   // historical arrivals until the production layer replaces the Axis side
-  const AX_REINF = { 4: [['I_inf', 1, 'Iasi']] }; // allied arrivals; German ones come through the production pipeline
+  // what actually reached the front, by turn (one infantry piece is about four divisions). 1941: the high command's reserve and the Italian corps.
+  // Winter: occupation and emergency divisions from the West. 1942: rebuilt divisions, three new panzer divisions, and the Italian, Hungarian and Romanian armies
+  const SCHED_ON = tn('SCHED', 1), REPL_INF = tn('REPL_INF', 0.67), REPL_PZ0 = tn('REPL_PZ0', 0.25), REPL_PZ1 = tn('REPL_PZ1', 0.5), AIR_CAP = tn('AIR_CAP', 4), SEC_ADJ = tn('SEC_ADJ', 0.25);
+  const SCHED = { 2: [['G_inf', 2]], 3: [['G_inf', 1]], 4: [['G_inf', 1], ['I_inf', 1]], 5: [['G_inf', 1]], 7: [['G_pz', 1]],
+    13: [['G_res', 1]], 15: [['G_res', 1]], 16: [['G_res', 1]], 18: [['G_res', 1]],
+    22: [['G_inf', 1], ['G_air', 1]], 24: [['G_inf', 1], ['H_inf', 1]], 25: [['G_pz', 1]], 26: [['G_inf', 1], ['H_inf', 1], ['G_air', 1]], 28: [['G_inf', 1], ['H_inf', 1], ['I_inf', 1]],
+    29: [['R_inf', 1]], 30: [['I_inf', 1]], 31: [['R_inf', 1]], 33: [['R_inf', 1]], 34: [['G_res', 1]], 38: [['G_res', 1]] };
+  const ARRIVE_AT = { G: 'Warsaw', I: 'Iasi', R: 'Galati', H: 'Hungary' };
+  const upcoming = (s) => { const out = []; if (!SCHED_ON) return out; for (const t in SCHED) if (+t > s.turn) for (const [type, n] of SCHED[t]) out.push({ arrive: +t, type, n, at: ARRIVE_AT[TYPES[type].nat] }); return out.sort((a, b) => a.arrive - b.arrive); };
+  const AX_REINF = SCHED_ON ? {} : { 4: [['I_inf', 1, 'Iasi']] }; // allied arrivals; German ones come through the production pipeline
   const SOV_RIFLE = { 1: 4, 2: 8, 3: 8, 4: 7, 5: 7, 6: 7, 7: 1, 8: 1, 9: 3, 10: 3, 11: 3, 12: 3, 13: 3, 14: 3 }; // new armies at about 1.5 pieces each
   const sovArrivals = (turn) => { const out = []; const n = SOV_RIFLE[turn] === undefined ? SOV_LATE : SOV_RIFLE[turn]; for (let i = 0; i < n; i++) out.push('S_rifle'); if (turn >= 9 && turn <= 11) out.push('S_fe'); if (turn >= 8 && turn % 2 === 0) out.push('S_mech'); return out; };
   const OBJ_W = { Moscow: 4, Leningrad: 3, Kiev: 2.5, Kharkov: 2, Rostov: 2, Stalingrad: 2, Baku: 2, Smolensk: 1.5, Odessa: 1, Crimea: 1, Minsk: 1 };
@@ -115,6 +127,8 @@
     if (T.armor && info(D)[to].f.includes('mtn') && s.ctrl[to] !== 'A') return 'Armor cannot fight its way into the mountains';
     if (!T.air && passShut(s, from, to)) return 'The passes are snowed in until May';
     if (u.railed === s.turn) return 'Just arrived by rail';
+    if (T.sec && s.ctrl[to] !== 'A') return 'Security troops do not attack';
+    if (T.sec && nbrs(D, to).some((x) => s.ctrl[x] === 'S' && ground(s.units[x]).length)) return 'Security troops stay out of the front line';
     if (T.air && s.ctrl[to] !== 'A') return 'Air units only rebase to friendly territory';
     if (fuelCost(u) > fuelAt(s, from)) return depotOf(from) ? 'No fuel at the ' + LINES[depotOf(from)].name + ' depot' : 'Not enough fuel';
     if (FRONT && !T.air && s.battles[to] && s.battles[to].length >= FRONT) return 'No room: only ' + FRONT + ' pieces can attack one territory';
@@ -156,6 +170,7 @@
     for (const to of sup.net) {
       if (to === from || s.ctrl[to] !== 'A' || info(D)[to].o === 'F' || info(D)[from].o === 'F') continue; // Finland's railways are not joined to the rest
       if (armor && nbrs(D, to).some((x) => s.ctrl[x] === 'S')) continue; // tanks unload in the rear
+      if (us.some((u) => TYPES[u.type].sec) && nbrs(D, to).some((x) => s.ctrl[x] === 'S' && ground(s.units[x]).length)) continue;
       const ks = [...new Set([ZONE[from], ZONE[to]].filter(Boolean))];
       if (ks.some((k) => (debt[k] || 0) + cost > 2 * lines[k].ceiling)) continue; // the line has no more trains to give
       out[to] = { cost, ks };
@@ -198,7 +213,7 @@
     while (hits > 0) {
       const g = ground(units);
       if (!g.length) break;
-      g.sort((x, y) => TYPES[x.type].a - TYPES[y.type].a || y.steps - x.steps);
+      g.sort((x, y) => (TYPES[x.type].sec || 0) - (TYPES[y.type].sec || 0) || TYPES[x.type].a - TYPES[y.type].a || y.steps - x.steps); // security troops are no shield for the line
       g[0].steps--; hits--; taken++;
     }
     return taken;
@@ -498,6 +513,7 @@
     if (!PARTISANS || s.ctrl[n] !== 'A' || info(D)[n].o !== 'S' || !s.rail[n] || ground(s.units[n]).length) return 0;
     const late = s.turn >= 15, harsh = s.todt && s.todt.pow.seen > 0 && s.todt.pow.policy !== 'feed';
     let p = (late ? 0.10 : 0.04) + (harsh ? (late ? 0.08 : 0.04) : 0); if (FOREST.includes(n)) p *= 2;
+    if (nbrs(D, n).some((x) => s.ctrl[x] === 'A' && s.units[x].some((u) => TYPES[u.type].sec))) p *= SEC_ADJ; // security troops next door patrol this track too
     return Math.min(0.35, p * PARTISANS);
   }
   function partisans(s, D, log) {
@@ -723,8 +739,8 @@
   function initTodt(s) {
     s.todt = {
       alloc: Object.assign({}, HIST), last: 0, man: MAN, focus: 'C', dest: 'Warsaw', spent: 0, penalty: {}, done: {}, agenda: null, open: null,
-      builds: { inf: { paid: 2, start: -1 }, pz: { paid: 4, start: -2 }, air: { paid: 3, start: -1 } }, // already on the factory floor in June
-      orders: [ { k: 'inf', n: 2, arrive: 2 }, { k: 'inf', n: 2, arrive: 3 }, { k: 'inf', n: 2, arrive: 4 }, { k: 'pz', n: 1, arrive: 7 } ], // ordered before the invasion
+      builds: SCHED_ON ? {} : { inf: { paid: 2, start: -1 }, pz: { paid: 4, start: -2 }, air: { paid: 3, start: -1 } }, // already on the factory floor in June
+      orders: SCHED_ON ? [] : [ { k: 'inf', n: 2, arrive: 2 }, { k: 'inf', n: 2, arrive: 3 }, { k: 'inf', n: 2, arrive: 4 }, { k: 'pz', n: 1, arrive: 7 } ], // ordered before the invasion
       credit: { pz: 0, inf: 0 }, fx: [], lineBonus: {}, noConv: 0, winterKit: false, debt: 0,
       pow: { seen: 0, held: 0, labour: 0, moving: [], dead: 0, policy: 'neglect' }, arrived: [], repaired: 0,
     };
@@ -822,6 +838,7 @@
     { const over = -(industry(s) - PLINES.reduce((a, k) => a + t.alloc[k], 0) - t.spent - (t.done.crews === 'send' && t.agenda && 'crews' in t.agenda ? 2 : 0)); let pts = Math.max(0, over); while (pts > 0) { const k = ['air', 'inf', 'pz', 'rail', 'rep', 'fuel'].find((x) => t.alloc[x] > 0); if (!k) break; t.alloc[k]--; pts--; } } // safety net if the plan is still over budget
     t.man = Math.min(MAN_CAP, t.man + MAN);
     for (const k of PLINES) {
+      if (SCHED_ON) break; // arrivals follow the historical schedule, not a budget
       let pts = t.alloc[k]; if (t.penalty[k]) pts = Math.floor(pts * 0.75);
       if (!pts) continue;
       if (k === 'rep') t.orders.push({ k: 'rep', pts, arrive: s.turn + PROD.rep.delay });
@@ -844,6 +861,27 @@
     return notes;
   }
   // every turn: deliveries, repairs, prisoners
+  // German ground steps in the field, for counting what a fortnight cost
+  const census = (s) => { const c = { inf: 0, pz: 0 }; for (const n in s.units) for (const u of s.units[n]) { const T = TYPES[u.type]; if (T.nat !== 'G' || T.air || T.sec) continue; c[T.armor ? 'pz' : 'inf'] += u.steps; } return c; };
+  // replacements and arrivals on the historical pattern: about two men in three were replaced, and one tank in four until spring 1942
+  function schedTurn(s, D, report) {
+    const t = s.todt, now = census(s), was = s.cen || now;
+    const lostInf = Math.max(0, was.inf - now.inf), lostPz = Math.max(0, was.pz - now.pz);
+    t.credit.inf = (t.credit.inf || 0) + lostInf * REPL_INF; t.credit.tank = (t.credit.tank || 0) + lostPz * (s.turn < 21 ? REPL_PZ0 : REPL_PZ1);
+    t.lostSteps = (t.lostSteps || 0) + lostInf + lostPz;
+    const dmg = []; for (const n in s.units) for (const u of s.units[n]) { const T = TYPES[u.type]; if (T.nat === 'G' && !T.air && u.steps < T.steps && !u.oos) dmg.push(u); }
+    dmg.sort((a, b) => (TYPES[b.type].armor || 0) - (TYPES[a.type].armor || 0));
+    let fixed = 0; for (const u of dmg) { const key = TYPES[u.type].armor ? 'tank' : 'inf'; if (t.credit[key] >= 1) { t.credit[key] -= 1; u.steps++; fixed++; } }
+    if (fixed) { report.arrivals.push(fixed + ' damaged piece' + (fixed > 1 ? 's' : '') + ' brought back to strength'); t.repaired += fixed; }
+    for (const [type, n] of SCHED[s.turn] || []) {
+      const T = TYPES[type]; let k = n;
+      if (T.air) { let have = 0; for (const x in s.units) have += s.units[x].filter((u) => u.type === type).length; k = Math.max(0, Math.min(n, AIR_CAP - have)); if (!k) continue; } // air strength is made good, never increased
+      const want = ARRIVE_AT[T.nat], at = s.ctrl[want] === 'A' ? want : Object.keys(HOME).find((x) => s.ctrl[x] === 'A' && info(D)[x].o !== 'F'); if (!at) continue;
+      for (let i = 0; i < k; i++) { const u = mkUnit(s, type); if (T.nat === 'G' && T.k === 'i') u.fresh = s.turn; s.units[at].push(u); }
+      const txt = k + ' ' + T.n.toLowerCase() + ' at ' + at; report.arrivals.push(txt); t.arrived.push(txt);
+    }
+    s.cen = census(s); t.fx = t.fx.filter((f) => f.until >= s.turn);
+  }
   function todtTurn(s, D, report) {
     if (s.fho && s.turn % 2 === 0 && s.fho.at !== s.turn) fhoRevise(s);
     const t = s.todt; if (!t) return;
@@ -861,6 +899,7 @@
         for (let i = 0; i < o.n; i++) { const u = mkUnit(s, P.type); if (o.k === 'inf') u.fresh = s.turn; s.units[at].push(u); } const txt = o.n + ' ' + TYPES[P.type].n.toLowerCase() + ' at ' + at; report.arrivals.push(txt); t.arrived.push(txt); }
     }
     t.orders = t.orders.filter((o) => o.arrive > s.turn);
+    if (SCHED_ON) return schedTurn(s, D, report);
     // repairs go to damaged pieces that are in supply, panzers first
     const dmg = []; for (const n in s.units) for (const u of s.units[n]) if (sideOf(u) === 'A' && TYPES[u.type].nat === 'G' && !TYPES[u.type].air && u.steps < TYPES[u.type].steps && !u.oos) dmg.push(u);
     dmg.sort((a, b) => (TYPES[b.type].armor || 0) - (TYPES[a.type].armor || 0));
@@ -874,6 +913,6 @@
     if (fixed) { report.arrivals.push(fixed + ' damaged piece' + (fixed > 1 ? 's' : '') + ' repaired'); t.repaired += fixed; }
     t.fx = t.fx.filter((f) => f.until >= s.turn);
   }
-  const api = { railDests, railMove, railCost, canRail, RAIL_PZ, CUT_TRAINS, cutsOn, RAIL_COST, railheads, freshInf, detrain, SIMPLE, forageTurns, passShut, OIL, DEPOT_CAP, WELLS, depotOf, fuelAt, fuelParts, fuelPlan, sovDry, wellsLocal, WELL_HOME, FOG, sight, intel, reconAt, setRecon, reconOK, RECON_R, sovTotal, TYPES, ORDER, FIN_OK, newGame, nbrs, sideOf, ground, enemyUnits, val, blocked, movable, move, snapshot, restore, airInRange, startBattle, rollRound, endBattle, nextPhase, supplied, pockets, sovietPhase, newTurn, dateOf, objectives, victory, partisanChance, weather, frontDist, supplyInfo, migrate, forecast, lootState, lootLeft, linePlan, defaultAlloc, supplyStatus, setAlloc, setPriority, signOff, LINES, ZONE, HOME, STOCK_CAP, STOCK_RATE, PROD, PLINES, HIST, AGENDA, minister, speer, costOf, industry, labourBonus, budgetLeft, poolNow, fuelIncome, meetingDue, eta, openMeeting, todtAlloc, pipeOptions, pipeAction, agendaChoose, closeMeeting, powTrains, MAN, fuelCost, FUEL_IN, WEAR_MAX, setRng: (f) => (rng = f) };
+  const api = { upcoming, SCHED_ON, census, railDests, railMove, railCost, canRail, RAIL_PZ, CUT_TRAINS, cutsOn, RAIL_COST, railheads, freshInf, detrain, SIMPLE, forageTurns, passShut, OIL, DEPOT_CAP, WELLS, depotOf, fuelAt, fuelParts, fuelPlan, sovDry, wellsLocal, WELL_HOME, FOG, sight, intel, reconAt, setRecon, reconOK, RECON_R, sovTotal, TYPES, ORDER, FIN_OK, newGame, nbrs, sideOf, ground, enemyUnits, val, blocked, movable, move, snapshot, restore, airInRange, startBattle, rollRound, endBattle, nextPhase, supplied, pockets, sovietPhase, newTurn, dateOf, objectives, victory, partisanChance, weather, frontDist, supplyInfo, migrate, forecast, lootState, lootLeft, linePlan, defaultAlloc, supplyStatus, setAlloc, setPriority, signOff, LINES, ZONE, HOME, STOCK_CAP, STOCK_RATE, PROD, PLINES, HIST, AGENDA, minister, speer, costOf, industry, labourBonus, budgetLeft, poolNow, fuelIncome, meetingDue, eta, openMeeting, todtAlloc, pipeOptions, pipeAction, agendaChoose, closeMeeting, powTrains, MAN, fuelCost, FUEL_IN, WEAR_MAX, setRng: (f) => (rng = f) };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Game = api;
 })(typeof window !== 'undefined' ? window : globalThis);

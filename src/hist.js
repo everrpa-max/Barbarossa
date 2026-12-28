@@ -120,7 +120,26 @@ const HIST = {
       const us = offers[to].filter((o) => !used.has(o.u.id)); if (us.length) go(to, us);
     }
     for (const [from, to, ids] of sent) G.move(s, D, from, to, ids);
+    if (!exploit && !process.env.NOHOLD) hold(s, used);
     return sent.length;
+  }
+  // hold the line: pieces with nothing to attack spread along the front the army should be holding, thinnest sector first
+  function hold(s, used) {
+    const t = s.turn, front = D.T.map((x) => x.n).filter((n) => by[n].o === 'S' && s.ctrl[n] === 'A' && G.nbrs(D, n).some((x) => s.ctrl[x] === 'S'));
+    if (!front.length) return;
+    const cnt = {}; for (const n of front) cnt[n] = s.units[n].filter((u) => G.sideOf(u) === 'A' && !T[u.type].air && !T[u.type].sec).length;
+    const isFront = new Set(front);
+    for (let pass = 0; pass < 2; pass++) for (const from in s.units) {
+      if (s.ctrl[from] !== 'A') continue;
+      const spare = G.movable(s, D, from).filter((u) => !T[u.type].air && !T[u.type].sec && !used.has(u.id) && T[u.type].nat !== 'F');
+      for (const u of spare) {
+        if (isFront.has(from) && cnt[from] <= 2) break; // keep at least two where we stand
+        const need = front.filter((n) => n !== from && cnt[n] < (isFront.has(from) ? cnt[from] - 1 : 99)).sort((a, b) => cnt[a] - cnt[b]); if (!need.length) break;
+        const d = bfsFrom(need.filter((n) => cnt[n] === cnt[need[0]]), (x) => s.ctrl[x] === 'A'); if (d[from] === undefined || d[from] > 4) continue;
+        const to = G.nbrs(D, from).filter((x) => s.ctrl[x] === 'A' && d[x] !== undefined && d[x] < d[from] && !G.blocked(s, D, u, from, x))[0]; if (!to) continue;
+        G.move(s, D, from, to, [u.id]); used.add(u.id); if (isFront.has(from)) cnt[from]--; if (isFront.has(to)) cnt[to]++;
+      }
+    }
   }
   function rebase(s) { // aircraft follow the front
     const t = s.turn, goals = D.T.map((x) => x.n).filter((n) => by[n].o === 'S' && s.ctrl[n] === 'S' && (inH(n, t) || trying(n, t) || inH(n, t + 1))); if (!goals.length) return;
@@ -152,12 +171,12 @@ const HIST = {
       if (s.phase === 'combat1') { fight(s); G.nextPhase(s); }
       let guard = 3; while (s.phase === 'move2' && guard--) { plan(s, true); G.nextPhase(s); if (s.phase === 'combat2') { fight(s); G.nextPhase(s); } }
       const gA = gSteps(s), sA = s.lost.S; G.sovietPhase(s, D);
-      const now = gSteps(s); if (t <= 7) { game.split.gOwn += prev - gA; game.split.gSov += gA - now; game.split.sOwn += sA - sT; game.split.sSov += s.lost.S - sA; game.split.rounds += game.split._r; game.split._r = 0; } gLost += Math.max(0, prev - now);
+      const now = gSteps(s); { const q = Q.findIndex(([nm, a, b]) => t >= a && t <= b), W = game.wq = game.wq || Q.map(() => ({ own: 0, sov: 0, sOwn: 0, sSov: 0 })); W[q].own += prev - gA; W[q].sov += gA - now; W[q].sOwn += sA - sT; W[q].sSov += s.lost.S - sA; } if (t <= 7) { game.split.gOwn += prev - gA; game.split.gSov += gA - now; game.split.sOwn += sA - sT; game.split.sSov += s.lost.S - sA; game.split.rounds += game.split._r; game.split._r = 0; } gLost += Math.max(0, prev - now);
       const due = Object.keys(CAP).filter((n) => inH(n, t)), held = due.filter((n) => s.ctrl[n] === 'A').length;
       const extra = D.T.filter((x) => x.o === 'S' && s.ctrl[x.n] === 'A' && !inH(x.n, t)).length;
       for (const n of due) if (s.ctrl[n] !== 'A') late[n] = (late[n] || 0) + 1;
       for (const n of KEY) if (s.ctrl[n] === 'A' && !game.cur[n]) game.cur[n] = t;
-      rows.push({ all: sovAll(s), late, g: now / g0, sv: sovN(s) / f0, gLost: gLost / g0, sLost: s.lost.S / s0, surr: s.lost.surr / s0, tempo: held / due.length, extra, mosc: s.ctrl.Moscow === 'A', len: s.ctrl.Leningrad === 'A' });
+      rows.push({ ctrlS: t === 20 ? Object.keys(CAP).filter((n) => s.ctrl[n] === 'S') : null, all: sovAll(s), late, g: now / g0, sv: sovN(s) / f0, gLost: gLost / g0, sLost: s.lost.S / s0, surr: s.lost.surr / s0, tempo: held / due.length, extra, mosc: s.ctrl.Moscow === 'A', len: s.ctrl.Leningrad === 'A' });
       G.newTurn(s, D); prev = gSteps(s);
     }
     return rows;
@@ -178,6 +197,9 @@ const HIST = {
   console.log('key cities, % of games taken and average fortnight (history): ' + KEY.map((n) => { const g = game.all.filter((c) => c[n]); return n + ' ' + Math.round(g.length / N * 100) + '% t' + (g.length ? (g.reduce((a, c) => a + c[n], 0) / g.length).toFixed(1) : '-') + ' (' + (CAP[n] || '-') + ')'; }).join(', '));
   console.log('Soviet pieces surrendered, % of 22 June strength, by quarter: ' + Q.map(([nm, a, b]) => Math.round(mean((r) => r[b - 1].surr - (a > 1 ? r[a - 2].surr : 0)) * 100)).join(', ') + '  | share of all Soviet losses: ' + Q.map(([nm, a, b]) => Math.round(mean((r) => r[b - 1].surr - (a > 1 ? r[a - 2].surr : 0)) / mean((r) => r[b - 1].sLost - (a > 1 ? r[a - 2].sLost : 0)) * 100)).join(', '));
   { const x = game.split, f = (v) => (v / N).toFixed(1); console.log('Q3 1941 per game: German steps lost in own attacks ' + f(x.gOwn) + ', in the Soviet phase ' + f(x.gSov) + ' | Soviet pieces lost to Axis attacks ' + f(x.sOwn) + ', in their own phase ' + f(x.sSov) + ' | Axis battles ' + f(x.battles) + ', rounds ' + f(x.rounds) + ', defences that gave way ' + f(x.broke) + ' (fell back ' + f(x.fled) + ', gave up ' + f(x.gave) + ')'); }
+  console.log('by quarter, per game: German steps lost attacking / in the Soviet phase: ' + game.wq.map((w) => (w.own / N).toFixed(1) + '/' + (w.sov / N).toFixed(1)).join('  ') + ' | Soviet pieces lost to Axis attacks / in own phase: ' + game.wq.map((w) => (w.sOwn / N).toFixed(1) + '/' + (w.sSov / N).toFixed(1)).join('  '));
+  { const lost = {}; for (const r of res) { const row = r[19]; for (const n in CAP) if (inH(n, 20) && row.ctrlS && row.ctrlS.includes(n)) lost[n] = (lost[n] || 0) + 1; } console.log('held by the Red Army on 15 Mar 1942 though history has it German, % of games: ' + Object.keys(lost).sort((a, b) => lost[b] - lost[a]).slice(0, 14).map((n) => n + ' ' + Math.round(lost[n] / N * 100)).join(', ')); }
+  { const got = {}; for (const r of res) for (const n of ['Kalinin', 'Kaluga', 'Mozhaisk', 'Tikhvin', 'Rostov']) if (r[19].ctrlS && r[19].ctrlS.includes(n)) got[n] = (got[n] || 0) + 1; console.log('retaken as in history by 15 Mar 1942, % of games: ' + Object.keys(got).map((n) => n + ' ' + Math.round(got[n] / N * 100)).join(', ')); }
   console.log('Soviet pieces on the whole map at the end of each quarter: ' + Q.map(([nm, a, b]) => Math.round(mean((r) => r[b - 1].all))).join(', '));
   console.log('all figures are % of each side\'s strength on 22 June 1941');
   console.log('Moscow fell in ' + Math.round(mean((r) => (r.some((x) => x.mosc) ? 1 : 0)) * 100) + '% of games, Leningrad in ' + Math.round(mean((r) => (r.some((x) => x.len) ? 1 : 0)) * 100) + '%; territories held beyond history at the end: ' + mean((r) => r[TURNS - 1].extra).toFixed(1));

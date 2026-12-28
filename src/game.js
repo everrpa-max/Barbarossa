@@ -31,7 +31,7 @@
   const VICTORY = tn('VICTORY', 0); // no win condition for now: the game simply runs on
   const SIMPLE = tn('SIMPLE', 1); // no logistics step and no production choices: the meeting only reports the pipeline and asks about prisoners
   const FORT_HOLD = tn('FORT_HOLD', 1), FOG = tn('FOG', 1), HEAVY = tn('HEAVY', 1), RECON_R = tn('RECON_R', 3), FHO0 = tn('FHO0', 0.58);
-  const MARCH = tn('MARCH', 0), SHOCK41 = tn('SHOCK41', 0.7), SHOCK42 = tn('SHOCK42', 0.3), SHOCK43 = tn('SHOCK43', 0.15), SHOCK_END = tn('SHOCK_END', 10), BRK = tn('BRK', 0.5), ENC_BASE = tn('ENC_BASE', 0.5), ENC_LATE = tn('ENC_LATE', 29), BLITZ = tn('BLITZ', 1);
+  const WINTER_ATT = tn('WINTER_ATT', 0), G_BACK = tn('G_BACK', 0), G_PRE = tn('G_PRE', 0.6), G_DEF = tn('G_DEF', 1), OOS_DEF_CUT = tn('OOS_DEF_CUT', 1), T34_LATE = tn('T34_LATE', 1), G_PRE_FROM = tn('G_PRE_FROM', 12), G_PRE_TO = tn('G_PRE_TO', 16), S_ROUNDS = tn('S_ROUNDS', 2), S_TIRED = tn('S_TIRED', 0), G_PRE_ODDS = tn('G_PRE_ODDS', 3), S_FRONT = tn('S_FRONT', 1), MARCH = tn('MARCH', 0), SHOCK41 = tn('SHOCK41', 0.7), SHOCK42 = tn('SHOCK42', 0.3), SHOCK43 = tn('SHOCK43', 0.15), SHOCK_END = tn('SHOCK_END', 10), BRK = tn('BRK', 0.5), ENC_BASE = tn('ENC_BASE', 0.5), ENC_LATE = tn('ENC_LATE', 29), BLITZ = tn('BLITZ', 1);
   const FORT = tn('FORT', 1), DEPTH = tn('DEPTH', 1), FLANK = tn('FLANK', 1), RETREAT_FROM = tn('RETREAT_FROM', 4), SOV_LATE = tn('SOV_LATE', 4), SOV_SKILL = tn('SOV_SKILL', 1), MILITIA = tn('MILITIA', 4), PARTISANS = tn('PARTISANS', 1), WINTER_RAIL = tn('WINTER_RAIL', 0.7), ESCALATE = tn('ESCALATE', 1), LEASH = tn('LEASH', 1), SCREEN = tn('SCREEN', 1), FRONT = tn('FRONT', 0), FORT_KEEP = tn('FORT_KEEP', 5), SOV_DEF_FROM = tn('SOV_DEF_FROM', 99), STOCK_CAP = tn('STOCK_CAP', 12), STOCK_RATE = tn('STOCK_RATE', 4), MUD_ATT = tn('MUD_ATT', 0);
   // rail lines: every line draws on the one German pool of trains. Minor allies supply themselves only on their own soil
   const TRAINS = tn('TRAINS', 34), LINE_BASE = tn('LINE_BASE', 22), LINE_DROP = tn('LINE_DROP', 3), LINE_MIN = 4;
@@ -107,13 +107,14 @@
     let v = T[mode];
     if (!T.air && u.steps < T.steps) v -= 1;
     if (u.hvy && mode === 'd') v += 1;
-    if (u.oos) v -= 1;
+    if (u.oos && !(OOS_DEF_CUT && T.side === 'A' && mode === 'd' && !u.cut)) v -= 1; // short rations blunt an attack; they weaken a defence only when the piece is truly cut off
     else if (u.strained && mode === 'a') v -= 1; // beyond comfortable reach of the railhead
     if (T.side === 'S' && s.turn === 1) v -= 1; // surprise
     if (T.side === 'S' && mode === 'd' && !T.armor && s.turn >= SOV_DEF_FROM && !u.oos) v += 1; // a Red Army that has learned to dig in
     if (MUD_ATT && T.side === 'A' && mode === 'a' && weather(s.turn) === 'mud') v -= 1;
-    if (SOV_SKILL && T.side === 'S' && mode === 'a') { if (T.armor && s.turn >= 9) v += 1; if (weather(s.turn) === 'winter' && s.turn >= 13) v += 1; } // T-34 brigades from October; the winter counteroffensive
+    if (SOV_SKILL && T.side === 'S' && mode === 'a') { if (T.armor && s.turn >= 9 && !(T34_LATE && weather(s.turn) === 'winter' && s.turn < 21)) v += 1; if (WINTER_ATT && weather(s.turn) === 'winter' && s.turn >= 13) v += 1; } // T-34 brigades from October; the winter counteroffensive
     if (mode === 'a' && T.side === 'A' && T.nat !== 'F' && weather(s.turn) === 'winter' && !(s.todt && s.todt.winterKit)) v -= 1; // not equipped for the cold
+    if (G_DEF && mode === 'd' && T.nat === 'G' && !T.air && !T.sec && s.turn >= 13 && !u.cut) v += 1; // from the first winter the Germans fight from fortified villages and towns
     return Math.max(0, v);
   }
 
@@ -252,12 +253,19 @@
     b.round++;
     const bonus = (b.river && b.round === 1 ? 1 : 0) + (b.fort ? FORT : 0) + (b.mtn ? 1 : 0); // river line: +1 in round 1. Fortress city: +1 every round
     const roll = (us, mode) => us.filter((u) => u.steps > 0).map((u) => { const r = d6(), need = val(s, u, mode) + (mode === 'd' && !TYPES[u.type].air ? bonus : 0); return { type: u.type, r, need, hit: r <= need }; });
-    const aR = roll(b.att.concat(b.air.map((x) => x.u)), 'a'), dR = roll(b.def, 'd');
+    // a Soviet mass cannot all get at a small defence: only so many pieces per defender come to grips each round
+    const firing = b.attSide === 'S' && S_FRONT && b.backs ? b.att.filter((u) => u.steps > 0).sort((x, y) => val(s, y, 'a') - val(s, x, 'a')).slice(0, Math.max(2, S_FRONT * ground(b.def).length)) : b.att.concat(b.air.map((x) => x.u));
+    const aR = roll(firing, 'a'), dR = roll(b.def, 'd');
     const aHits = aR.filter((x) => x.hit).length, dHits = dR.filter((x) => x.hit).length;
     const dLost = applyHits(b.def, aHits), aLost = applyHits(b.att, dHits);
     // a Soviet defence that loses a round may give way: its pieces fall back to ground they still hold, or lay down their arms if you are round them.
     // Fortress cities never give way. Halved after Order 227 (28 July 1942)
     let gaveUp = 0, fled = 0;
+    if (G_BACK && b.attSide === 'S' && b.backs && dHits < aHits && ground(b.def).length && rng() < G_BACK) { // a German defence that is losing gives ground rather than die where it stands
+      const outs = b.backs.filter((x) => s.ctrl[x] === 'A');
+      if (outs.length) { for (const u of ground(b.def)) { const T2 = TYPES[u.type]; const ok = outs.filter((x) => !(T2.nat === 'F' && !FIN_OK.includes(x))); if (!ok.length) continue; s.units[b.target].splice(s.units[b.target].indexOf(u), 1); s.units[ok[Math.floor(rng() * ok.length)]].push(u); b.backSteps = (b.backSteps || 0) + u.steps; fled++; }
+        b.def = b.def.filter((u) => s.units[b.target].includes(u)); b.gBack = (b.gBack || 0) + fled; fled = 0; }
+    }
     if (BRK && b.attSide !== 'S' && b.nb && !b.fort && aHits > dHits && ground(b.def).length && rng() < BRK * (s.turn >= ENC_LATE ? 0.5 : 1)) {
       const r = unstand(s, b, ground(b.def)); gaveUp = r.gaveUp; fled = r.fled; b.broke = true;
     }
@@ -419,7 +427,7 @@
   function signOff(s, D) {
     const info = supplyInfo(s, D), lines = linePlan(s, D, info), res = supplyStatus(s, D, s.alloc || defaultAlloc(s, lines), info, lines), mud = weather(s.turn) === 'mud';
     for (const n in s.units) for (const u of s.units[n]) if (sideOf(u) === 'A') {
-      const was = u.strained || u.oos; delete u.oos; delete u.strained;
+      const was = u.strained || u.oos; delete u.oos; delete u.strained; if (info.dist[n] === undefined && !HOME[n] && info.dist) u.cut = true; else delete u.cut;
       if (res.st[u.id] === 'out' || (ESCALATE && res.st[u.id] === 'strained' && was && u.short >= ESCALATE)) u.oos = true; else if (res.st[u.id] === 'strained') u.strained = true;
       u.short = res.st[u.id] === 'full' ? 0 : (u.short || 0) + 1; // turns in a row without full supply
       const T = TYPES[u.type]; u.mp = (mud || u.oos || (LEASH && u.strained)) && T.armor ? 1 : T.m;
@@ -597,7 +605,7 @@
       const force = [];
       for (const n of nbrs(D, T)) {
         if (s.ctrl[n] !== 'S' || !sup.has(n) || passShut(s, n, T)) continue;
-        const us = s.units[n].filter((u) => !u.acted && !u.oos && u.steps > 0), rifles = us.filter((u) => !TYPES[u.type].armor), mech = us.filter((u) => TYPES[u.type].armor);
+        const us = s.units[n].filter((u) => !u.acted && !u.oos && u.steps > 0 && !(S_TIRED && u.tired && u.tired >= s.turn - S_TIRED)), rifles = us.filter((u) => !TYPES[u.type].armor), mech = us.filter((u) => TYPES[u.type].armor);
         let keep = winter || allout ? 1 : Math.max(1, Math.ceil(rifles.length / 2)); if (isObj(D, n)) keep = Math.max(keep, 3); if (info(D)[n].f.includes('fort')) keep = Math.max(keep, FORT_KEEP);
         let send = mech.concat(rifles.slice(0, Math.max(0, rifles.length - keep)));
         if (FORT_HOLD && info(D)[n].f.includes('fort')) send = winter ? us.slice().sort((a, b) => val(s, b, 'a') - val(s, a, 'a')).slice(0, Math.max(0, s.units[n].length - (FORT_KEEP + 3))) : []; // a fortress garrison stays put; only the winter offensive draws on its surplus
@@ -641,14 +649,18 @@
         continue;
       }
       const att = best.force.map(([u, from]) => { s.units[from].splice(s.units[from].indexOf(u), 1); u.from = from; u.acted = true; return u; });
-      const b = { target: T, att, def: s.units[T].filter((u) => sideOf(u) === 'A'), air: [], round: 0, attSide: 'S', mtn: info(D)[T].f.includes('mtn'), river: info(D)[T].f.includes('river') };
-      const before = ground(b.def).reduce((a, u) => a + u.steps, 0), n0 = att.length;
-      while (!b.over && b.round < 3) rollRound(s, b);
-      const stepsLost = before - ground(b.def).reduce((a, u) => a + u.steps, 0), dead = att.filter((u) => u.steps <= 0).length;
-      if (b.result !== 'won') b.result = 'lost';
+      const b = { target: T, att, def: s.units[T].filter((u) => sideOf(u) === 'A'), air: [], round: 0, attSide: 'S', backs: nbrs(D, T), mtn: info(D)[T].f.includes('mtn'), river: info(D)[T].f.includes('river') };
+      // faced with a mass, German pieces may give ground before the blow lands rather than be destroyed where they stand
+      if (G_PRE && s.turn >= G_PRE_FROM && s.turn <= G_PRE_TO && att.length >= G_PRE_ODDS * ground(b.def).length) { const outs = b.backs.filter((x) => s.ctrl[x] === 'A' && info(D)[x].o !== 'X'), rank = (x) => nbrs(D, x).filter((y) => s.ctrl[y] === 'S').length;
+        if (outs.length) { outs.sort((x, y) => rank(x) - rank(y)); for (const u of ground(b.def)) { if (rng() >= G_PRE) continue; const ok = outs.filter((x) => !(TYPES[u.type].nat === 'F' && !FIN_OK.includes(x))); if (!ok.length) continue; s.units[T].splice(s.units[T].indexOf(u), 1); s.units[ok[0]].push(u); b.gBack = (b.gBack || 0) + 1; b.backSteps = (b.backSteps || 0) + u.steps; }
+          b.def = b.def.filter((u) => s.units[T].includes(u)); if (!ground(b.def).length) { b.over = true; b.result = 'won'; } } }
+      const before = ground(b.def).reduce((a, u) => a + u.steps, 0) + (b.backSteps || 0), n0 = att.length;
+      while (!b.over && b.round < S_ROUNDS) rollRound(s, b);
+      const stepsLost = before - ground(b.def).reduce((a, u) => a + u.steps, 0) - (b.backSteps || 0), dead = att.filter((u) => u.steps <= 0).length, back = b.gBack ? ' ' + b.gBack + ' of your pieces fell back.' : '';
+      if (b.result !== 'won') { b.result = 'lost'; for (const u of att) u.tired = s.turn; }
       endBattle(s, b);
       log.push(b.result === 'won'
-        ? { k: 'bad', text: 'Soviet counterattack retakes ' + T + ' with ' + n0 + ' pieces' + (best.cut ? ', cutting off ' + best.cut + ' of yours' : '') + '. You lost ' + stepsLost + ' strength.' }
+        ? { k: 'bad', text: 'Soviet counterattack retakes ' + T + ' with ' + n0 + ' pieces' + (best.cut ? ', cutting off ' + best.cut + ' of yours' : '') + '. You lost ' + stepsLost + ' strength.' + back }
         : { k: 'good', text: 'Soviet counterattack on ' + T + ' with ' + n0 + ' pieces is repulsed: ' + dead + ' destroyed' + (stepsLost ? ', you lost ' + stepsLost + ' strength' : '') + '.' });
     }
   }

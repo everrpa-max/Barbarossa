@@ -2,7 +2,7 @@
 // garrisons the corridor, drives each army group at its objectives. Run: node bot.js  (BARB='{"LUNGE":1}' to override rules)
 const G = require('./game.js'); const fs = require('fs'); const m = JSON.parse(fs.readFileSync(__dirname + '/map.json'));
 const RIVER = ['Riga', 'Daugavpils', 'Polotsk', 'Vitebsk', 'Mogilev', 'Kiev', 'Cherkassy', 'Dnepropetrovsk', 'Zaporozhye'];
-const FORT = ['Moscow', 'Leningrad'];
+const FORT = ['Moscow', 'Leningrad', 'Stalingrad', 'Crimea'];
 (async () => {
   const { SETUP } = await import('./setup.mjs');
   const D = { T: m.terr.map((t) => ({ n: t.name, o: t.owner, f: t.flags.concat(RIVER.includes(t.name) ? ['river'] : [], FORT.includes(t.name) ? ['fort'] : []), xy: t.xy, u: SETUP[t.name] || null })), adj: m.adj };

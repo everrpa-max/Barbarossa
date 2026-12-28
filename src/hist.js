@@ -4,7 +4,7 @@
 // Output: game against history, by quarter. Run: node hist.js   (N=200 ODDS=1.2 BARB='{...}')
 const G = require('./game.js'); const fs = require('fs'); const m = JSON.parse(fs.readFileSync(__dirname + '/map.json'));
 const RIVER = ['Riga', 'Daugavpils', 'Polotsk', 'Vitebsk', 'Mogilev', 'Kiev', 'Cherkassy', 'Dnepropetrovsk', 'Zaporozhye'];
-const FORT = ['Moscow', 'Leningrad'];
+const FORT = ['Moscow', 'Leningrad', 'Stalingrad', 'Crimea'];
 
 // turn n begins 22 Jun 1941 + 14(n-1) days. CAP: the fortnight a place fell. LOSS: the fortnight the Red Army took it back. RECAP: fell again.
 const CAP = {
@@ -17,11 +17,11 @@ const CAP = {
   Kiev: 7, Poltava: 7,
   Petrozavodsk: 8, Vyazma: 8, Bryansk: 8, Orel: 8, Zaporozhye: 8,
   Kaluga: 9, Kalinin: 9, Rzhev: 9, Mozhaisk: 9, Odessa: 9, Stalino: 9, Kharkov: 9,
-  Tikhvin: 10, Kursk: 10, Crimea: 11, Rostov: 11, Medvezhyegorsk: 12,
+  Tikhvin: 10, Kursk: 10, Crimea: 27, Rostov: 11, Medvezhyegorsk: 12,
   Voronezh: 28, Millerovo: 28, Morozovsk: 29, Salsk: 30, Krasnodar: 30, Maikop: 30, Stavropol: 30, Pyatigorsk: 30, Elista: 30,
 };
 const LOSS = { Rostov: 12, Tikhvin: 13, Kalinin: 13, Kaluga: 14, Mozhaisk: 16 }, RECAP = { Rostov: 29 };
-const TRY = { Leningrad: [6, 7], Tula: [10, 12], Stalingrad: [32, 37], Grozny: [33, 35] }; // attacked, never taken
+const TRY = { Leningrad: [6, 7], Crimea: [10, 26], Tula: [10, 12], Stalingrad: [32, 37], Grozny: [33, 35] }; // attacked, never taken
 // encirclements the map can show: these are left alone until the ring closes round them (or the date passes), and anything already cut off is left to surrender
 const ENVELOP = process.env.FRONTAL ? 0 : 1;
 const inH = (n, t) => CAP[n] !== undefined && CAP[n] <= t && !(LOSS[n] !== undefined && LOSS[n] <= t && !(RECAP[n] !== undefined && RECAP[n] <= t));
@@ -43,7 +43,7 @@ const SOV_PLACE = [
   [8, 12, { Moscow: 3, Mozhaisk: 2, Tula: 2, Kalinin: 1, Ryazan: 1, Yaroslavl: 1, Tikhvin: 1, Rostov: 1, Voronezh: 1 }],
   [13, 20, { Moscow: 3, Tula: 1, Kaluga: 1, Kalinin: 2, Tikhvin: 2, Voronezh: 2, Millerovo: 1, Rostov: 1 }],
   [21, 27, { Moscow: 3, Tula: 2, Voronezh: 2, Millerovo: 2, Rostov: 1, Tikhvin: 1, Kalinin: 1 }],
-  [28, 99, { Stalingrad: 4, Voronezh: 2, Borisoglebsk: 1, Kamyshin: 1, Grozny: 1, Sukhumi: 1, Astrakhan: 1, Moscow: 2, Kalinin: 1, Tula: 1 }],
+  [28, 99, { Stalingrad: 2, Kamyshin: 2, Voronezh: 2, Borisoglebsk: 1, Grozny: 1, Sukhumi: 1, Astrakhan: 1, Moscow: 2, Kalinin: 1, Tula: 1 }], // the new armies went mostly to the fronts north of the city, not into it
 ];
 
 // history, by quarter. Strength: quarterly average as a share of the 22 June 1941 figure (German 3.05m, Soviet fronts 2.68m).
@@ -147,7 +147,7 @@ const HIST = {
     for (const from in s.units) { if (s.ctrl[from] !== 'A' || d[from] === undefined || d[from] <= 2) continue;
       for (const u of s.units[from].filter((x) => T[x.type].air)) { const to = G.nbrs(D, from).filter((x) => s.ctrl[x] === 'A' && d[x] < d[from] && !G.blocked(s, D, u, from, x))[0]; if (to) G.move(s, D, from, to, [u.id]); } }
   }
-  const KEY = ['Minsk', 'Smolensk', 'Kiev', 'Vyazma', 'Kharkov', 'Rostov', 'Voronezh', 'Maikop', 'Stalingrad'];
+  const KEY = ['Minsk', 'Smolensk', 'Kiev', 'Vyazma', 'Kharkov', 'Crimea', 'Rostov', 'Voronezh', 'Maikop', 'Stalingrad'];
   function fight(s) {
     for (const t of Object.keys(s.battles).sort((x, y) => G.enemyUnits(s, x, 'A').length - G.enemyUnits(s, y, 'A').length)) {
       const b = G.startBattle(s, t, D); for (const a of G.airInRange(s, D, t)) if (b.air.length < 2) b.air.push(a);
@@ -176,6 +176,7 @@ const HIST = {
       const extra = D.T.filter((x) => x.o === 'S' && s.ctrl[x.n] === 'A' && !inH(x.n, t)).length;
       for (const n of due) if (s.ctrl[n] !== 'A') late[n] = (late[n] || 0) + 1;
       for (const n of KEY) if (s.ctrl[n] === 'A' && !game.cur[n]) game.cur[n] = t;
+      if (t === 33) { game.sg = game.sg || { n: 0, def: 0, adj: 0, att: 0 }; game.sg.n++; game.sg.def += s.units.Stalingrad.filter((u) => G.sideOf(u) === 'S').length; const nb = G.nbrs(D, 'Stalingrad').filter((x) => s.ctrl[x] === 'A'); game.sg.adj += nb.length ? 1 : 0; game.sg.att += nb.reduce((a, x) => a + s.units[x].filter((u) => G.sideOf(u) === 'A' && !T[u.type].air).length, 0); }
       rows.push({ ctrlS: t === 20 ? Object.keys(CAP).filter((n) => s.ctrl[n] === 'S') : null, all: sovAll(s), late, g: now / g0, sv: sovN(s) / f0, gLost: gLost / g0, sLost: s.lost.S / s0, surr: s.lost.surr / s0, tempo: held / due.length, extra, mosc: s.ctrl.Moscow === 'A', len: s.ctrl.Leningrad === 'A' });
       G.newTurn(s, D); prev = gSteps(s);
     }
@@ -200,6 +201,7 @@ const HIST = {
   console.log('by quarter, per game: German steps lost attacking / in the Soviet phase: ' + game.wq.map((w) => (w.own / N).toFixed(1) + '/' + (w.sov / N).toFixed(1)).join('  ') + ' | Soviet pieces lost to Axis attacks / in own phase: ' + game.wq.map((w) => (w.sOwn / N).toFixed(1) + '/' + (w.sSov / N).toFixed(1)).join('  '));
   { const lost = {}; for (const r of res) { const row = r[19]; for (const n in CAP) if (inH(n, 20) && row.ctrlS && row.ctrlS.includes(n)) lost[n] = (lost[n] || 0) + 1; } console.log('held by the Red Army on 15 Mar 1942 though history has it German, % of games: ' + Object.keys(lost).sort((a, b) => lost[b] - lost[a]).slice(0, 14).map((n) => n + ' ' + Math.round(lost[n] / N * 100)).join(', ')); }
   { const got = {}; for (const r of res) for (const n of ['Kalinin', 'Kaluga', 'Mozhaisk', 'Tikhvin', 'Rostov']) if (r[19].ctrlS && r[19].ctrlS.includes(n)) got[n] = (got[n] || 0) + 1; console.log('retaken as in history by 15 Mar 1942, % of games: ' + Object.keys(got).map((n) => n + ' ' + Math.round(got[n] / N * 100)).join(', ')); }
+  if (game.sg) console.log('Stalingrad on 13 Sep 1942: Soviet pieces inside ' + (game.sg.def / game.sg.n).toFixed(1) + ', Axis next to it in ' + Math.round(game.sg.adj / game.sg.n * 100) + '% of games with ' + (game.sg.att / game.sg.n).toFixed(1) + ' ground pieces');
   console.log('Soviet pieces on the whole map at the end of each quarter: ' + Q.map(([nm, a, b]) => Math.round(mean((r) => r[b - 1].all))).join(', '));
   console.log('all figures are % of each side\'s strength on 22 June 1941');
   console.log('Moscow fell in ' + Math.round(mean((r) => (r.some((x) => x.mosc) ? 1 : 0)) * 100) + '% of games, Leningrad in ' + Math.round(mean((r) => (r.some((x) => x.len) ? 1 : 0)) * 100) + '%; territories held beyond history at the end: ' + mean((r) => r[TURNS - 1].extra).toFixed(1));

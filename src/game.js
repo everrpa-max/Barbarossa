@@ -225,6 +225,7 @@
     const e = b.nb.filter((x) => s.ctrl[x] === 'A').length / b.nb.length, q = giveUpShare(s, e); let gaveUp = 0, fled = 0;
     let outs = b.nb.filter((x) => s.ctrl[x] === 'S' && !s.battles[x] && !(s._shut && s._shut(b.target, x))); if (!outs.length) outs = b.nb.filter((x) => s.ctrl[x] === 'S' && !(s._shut && s._shut(b.target, x)));
     for (const u of us) {
+      outs = outs.filter((x) => !fortFull(s, x)); // a packed fortress takes in no more
       if (!outs.length || rng() < (TYPES[u.type].elite ? q / 2 : q)) { u.steps = 0; gaveUp++; }
       else { const best = Math.min(...outs.map((x) => (b.rank || {})[x] || 0)), far = outs.filter((x) => ((b.rank || {})[x] || 0) <= best + 0.01), to = far[Math.floor(rng() * far.length)]; s.units[b.target].splice(s.units[b.target].indexOf(u), 1); s.units[to].push(u); u.fled = s.turn; fled++; }
     }
@@ -564,7 +565,7 @@
         for (const [w, d] of objs) sc += w / (1 + (d[n] === undefined ? 9 : d[n]));
         if (sc > bs) { bs = sc; best = n; }
       }
-      const u = mkUnit(s, type); u.acted = true; s.units[best].push(u); placed[best] = (placed[best] || 0) + 1;
+      const u = mkUnit(s, type); u.acted = true; if (!best) { (s.reserve = s.reserve || []).push(u); continue; } s.units[best].push(u); placed[best] = (placed[best] || 0) + 1;
     }
     const where = Object.keys(placed).sort((a, b) => placed[b] - placed[a]);
     log.push({ k: 'sov', text: arr.length + ' new Soviet pieces mobilized: ' + where.slice(0, 4).map((n) => placed[n] + ' at ' + n).join(', ') + (where.length > 4 ? ' and elsewhere' : '') + '.', fog: true });
@@ -686,7 +687,7 @@
       if (s.ctrl[n] !== 'S' || !sup.has(n) || fd[n] !== 1 || isObj(D, n) || !cnt(n)) continue;
       const axisP = nbrs(D, n).filter((x) => s.ctrl[x] === 'A').reduce((a, x) => a + ground(s.units[x]).reduce((b, u) => b + val(s, u, 'a'), 0), 0);
       const ownD = s.units[n].reduce((a, u) => a + val(s, u, 'd'), 0);
-      const back = nbrs(D, n).filter((x) => s.ctrl[x] === 'S' && sup.has(x) && fd[x] >= 2)[0];
+      const back = nbrs(D, n).filter((x) => s.ctrl[x] === 'S' && sup.has(x) && fd[x] >= 2 && !(SMALL_FORT.includes(x) && cnt(x) + cnt(n) > FORT_CAP))[0];
       if (back && axisP >= 3 * ownD) { for (const u of s.units[n].slice()) { u.acted = true; s.units[back].push(u); } s.units[n] = []; log.push({ k: 'sov', text: 'Soviet forces fall back from ' + n + ' to ' + back + '.' }); }
     }
     const needy = Object.keys(s.ctrl).filter((n) => s.ctrl[n] === 'S' && sup.has(n) && (fd[n] === 1 || (isObj(D, n) && fd[n] === 2) || (SCREEN && fd[n] === 2 && cnt(n) === 0)) && cnt(n) < (fd[n] === 2 && !isObj(D, n) ? 1 : want(n))).sort((a, b) => (cnt(a) - want(a)) - (cnt(b) - want(b)));
@@ -701,6 +702,7 @@
         let at = M, steps = weather(s.turn) === 'mud' ? 1 : TYPES[u.type].m;
         while (steps-- > 0 && at !== N) { const nx = nbrs(D, at).find((x) => s.ctrl[x] === 'S' && dN[x] === dN[at] - 1); if (!nx) break; at = nx; }
         if (at === M) continue;
+        if (fortFull(s, at)) continue;
         s.units[M].splice(s.units[M].indexOf(u), 1); s.units[at].push(u); u.acted = true; movedN++; if (at === N) need--;
       }
     }

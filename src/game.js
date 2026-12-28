@@ -465,6 +465,8 @@
       if (s.ctrl.Stalingrad === 'A' && s.ctrl.Astrakhan === 'A') s.volgaCut = s.volgaCut || s.turn; else delete s.volgaCut;
       const now = sovDry(s); if (now > was) log.push({ k: 'sov', text: now === 2 ? 'A year without Baku: Soviet fuel stocks are gone. No new mechanized pieces will form.' : 'Soviet fuel is running short' + (s.bakuLost ? ' without Baku' : ' with the Volga closed to Baku\u2019s oil') + ': new mechanized pieces form at half the rate.' }); }
     s.siege = s.siege || {}; for (const t of D.T) if (t.f.includes('fort') && t.n !== 'Leningrad') s.siege[t.n] = s.ctrl[t.n] === 'S' && nbrs(D, t.n).every((x) => s.ctrl[x] === 'A') ? (s.siege[t.n] || 0) + 1 : 0; // turns fully encircled
+    for (const n in s.siege) { const k = s.siege[n]; if (!k || s.ctrl[n] !== 'S') continue; const left = nbrs(D, n).filter((x) => s.ctrl[x] !== 'A'); // say so: a fortress city is not cut off like a field army
+      log.push({ k: 'good', text: n + ' is encircled (fortnight ' + k + '). A fortress city feeds its own garrison for a time: ' + (k < 2 ? 'after 2 fortnights it loses its fortress bonus, and after 3 its garrison is cut off and begins to surrender.' : k < 3 ? 'its fortress bonus is gone, and after one more fortnight its garrison is cut off and begins to surrender.' : 'its stores are gone and the garrison is cut off.') }); }
     for (const n in s.units) for (const u of s.units[n]) delete u.acted;
     const cnt = (comp) => comp.reduce((a, t) => a + s.units[t].filter((u) => sideOf(u) === 'S').length, 0);
     for (const comp of pockets(s, D, 'S')) {
@@ -543,6 +545,8 @@
     }
     const objs = Object.keys(OBJ_W).map((o) => [OBJ_W[o] * (s.ctrl[o] === 'S' ? 1 : 0.6), bfs(D, o)]); // lost cities still pull armies toward them
     for (const t of D.T) if (t.f.includes('fort') && s.ctrl[t.n] === 'S' && sup.has(t.n) && fd[t.n] <= 3 && !cand.includes(t.n)) cand.push(t.n);
+    cand = cand.filter((n) => nbrs(D, n).some((x) => s.ctrl[x] === 'S')); // nothing new reaches a city you have ringed
+    if (!cand.length) return;
     const fortNeed = (n) => (info(D)[n].f.includes('fort') && fd[n] <= 3 ? Math.max(0, FORT_KEEP + 4 - s.units[n].length) : 0);
     const placed = {};
     for (const type of arr) {

@@ -1482,7 +1482,7 @@ window.D={"W":1300,"H":1372,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[2
       const next = Object.keys(S.battles)[0];
       if (next) return openBattle(next);
       G.nextPhase(S);
-      if (S.phase === 'move2') { undo = []; toast(S.blitz2 ? 'First day’s surprise: panzers that won again may advance a third time.' : 'Panzers that won may now advance one more territory.'); select(null); return; }
+      if (S.phase === 'move2') { undo = []; toast(S.turn === 1 && S.blitz2 ? 'First day’s surprise: panzers that won again may advance a third time.' : 'Panzers that won may now advance one more territory.'); select(null); return; }
     }
     if (S.phase === 'soviet') return sovietTurn();
   }

@@ -34,7 +34,9 @@
   const WINTER_ATT = tn('WINTER_ATT', 0), G_BACK = tn('G_BACK', 0), G_PRE = tn('G_PRE', 0.6), G_DEF = tn('G_DEF', 1), OOS_DEF_CUT = tn('OOS_DEF_CUT', 1), T34_LATE = tn('T34_LATE', 1), G_PRE_FROM = tn('G_PRE_FROM', 12), G_PRE_TO = tn('G_PRE_TO', 16), S_ROUNDS = tn('S_ROUNDS', 2), S_TIRED = tn('S_TIRED', 0), G_PRE_ODDS = tn('G_PRE_ODDS', 3), S_FRONT = tn('S_FRONT', 1), MARCH = tn('MARCH', 0), SHOCK41 = tn('SHOCK41', 0.7), SHOCK42 = tn('SHOCK42', 0.3), SHOCK43 = tn('SHOCK43', 0.15), SHOCK_END = tn('SHOCK_END', 10), BRK = tn('BRK', 0.5), ENC_BASE = tn('ENC_BASE', 0.5), ENC_LATE = tn('ENC_LATE', 29), BLITZ = tn('BLITZ', 1);
   const FORT = tn('FORT', 1), DEPTH = tn('DEPTH', 1), FLANK = tn('FLANK', 1), RETREAT_FROM = tn('RETREAT_FROM', 4), SOV_LATE = tn('SOV_LATE', 4), SOV_SKILL = tn('SOV_SKILL', 1), MILITIA = tn('MILITIA', 4), PARTISANS = tn('PARTISANS', 1), WINTER_RAIL = tn('WINTER_RAIL', 0.7), ESCALATE = tn('ESCALATE', 1), LEASH = tn('LEASH', 1), SCREEN = tn('SCREEN', 1), FRONT = tn('FRONT', 0), FORT_KEEP = tn('FORT_KEEP', 5), SOV_DEF_FROM = tn('SOV_DEF_FROM', 99), STOCK_CAP = tn('STOCK_CAP', 12), STOCK_RATE = tn('STOCK_RATE', 4), MUD_ATT = tn('MUD_ATT', 0);
   // rail lines: every line draws on the one German pool of trains. Minor allies supply themselves only on their own soil
-  const TRAINS = tn('TRAINS', 34), LINE_BASE = tn('LINE_BASE', 22), LINE_DROP = tn('LINE_DROP', 3), LINE_MIN = 4;
+  const TRAINS = tn('TRAINS', 34), LINE_BASE = tn('LINE_BASE', 22), LINE_DROP = tn('LINE_DROP', 3), LINE_MIN = 4, LINE_AGE = tn('LINE_AGE', 1), LINE_WINTER = tn('LINE_WINTER', 0.6);
+  // a captured line costs most while it is being regauged, less once stations, water and signals are rebuilt: 3 trains for its first 3 fortnights, 2 until the eighth, 1 after
+  const dropOf = (s, n) => { if (!LINE_AGE) return LINE_DROP; const age = s.cap && s.cap[n] !== undefined ? s.turn - s.cap[n] : 99; return age < 3 ? 3 : age < 8 ? 2 : 1; };
   const LINES = { N: { name: 'North', pool: 1 }, C: { name: 'Centre', pool: 1 }, S: { name: 'South', pool: 1 }, K: { name: 'Caucasus', pool: 1 } }; // the Caucasus hangs off one track through Rostov
   const HOME = { 'East Prussia': 'N', Suwalki: 'C', Warsaw: 'C', Siedlce: 'C', Lublin: 'S', Rzeszow: 'S', Hungary: 'S', Iasi: 'S', Galati: 'S', Ploesti: 'S', Bucharest: 'S', Constanta: 'S', Helsinki: 'N', 'Finnish Karelia': 'N', Kajaani: 'N' }; // Romanian, Hungarian and Italian units count as German for supply, on the South line; Finns are exempt
   // historical arrivals until the production layer replaces the Axis side
@@ -322,14 +324,15 @@
   function supplyInfo(s, D) {
     const net = new Set(), depth = {}, q = [];
     const cut = CUT_SEVERS ? s.cutRail || {} : {}; // a cut now slows a line (see linePlan) instead of closing it
-    for (const n in HOME) if (s.ctrl[n] === 'A' && s.rail[n]) { net.add(n); depth[n] = 0; q.push(n); }
-    while (q.length) { const t = q.shift(); for (const n of nbrs(D, t)) if (s.ctrl[n] === 'A' && s.rail[n] && !cut[n] && !net.has(n)) { net.add(n); depth[n] = depth[t] + 1; q.push(n); } }
+    const drop = {};
+    for (const n in HOME) if (s.ctrl[n] === 'A' && s.rail[n]) { net.add(n); depth[n] = 0; drop[n] = 0; q.push(n); }
+    while (q.length) { const t = q.shift(); for (const n of nbrs(D, t)) if (s.ctrl[n] === 'A' && s.rail[n] && !cut[n] && !net.has(n)) { net.add(n); depth[n] = depth[t] + 1; drop[n] = drop[t] + dropOf(s, n); q.push(n); } }
     const dist = {}, root = {}, lineOf = {}, q2 = [];
     for (const n of [...net].sort((a, b) => depth[a] - depth[b])) { dist[n] = 0; root[n] = n; lineOf[n] = ZONE[n] || HOME[n] || s.rail[n]; q2.push(n); }
     while (q2.length) { const t = q2.shift(); for (const n of nbrs(D, t)) if (s.ctrl[n] === 'A' && dist[n] === undefined) { dist[n] = dist[t] + 1; root[n] = root[t]; lineOf[n] = ZONE[n] || HOME[n] || lineOf[t]; q2.push(n); } }
     const R = weather(s.turn) === 'mud' ? REACH - 1 : REACH, level = {};
     for (const n in s.ctrl) if (s.ctrl[n] === 'A') { const r = info(D)[n].f.includes('mtn') ? R - 1 : R; level[n] = dist[n] === undefined ? 'out' : dist[n] <= r ? 'full' : dist[n] === r + 1 ? 'strained' : 'out'; } // pack animals: supply reaches one territory less into the mountains
-    return { net, depth, dist, root, lineOf, level, range: R };
+    return { net, depth, drop, dist, root, lineOf, level, range: R };
   }
   // what a territory's supply would be if the Axis took it now
   function forecast(s, D, n, info) {
@@ -374,9 +377,10 @@
         if (terr(D, n).o !== 'S') continue; // logistics only matters beyond the June 1941 Soviet border
         L.units.push({ u, n, far: info.depth[info.root[n]] + info.dist[n], need: need(u) }); L.demand += need(u);
         if (info.depth[info.root[n]] >= L.depth) { L.depth = info.depth[info.root[n]]; L.head = info.root[n]; }
+        L.drop = Math.max(L.drop || 0, info.drop[info.root[n]] || 0);
       }
     }
-    for (const k in lines) { const L = lines[k]; L.demand = Math.ceil(L.demand); L.ceiling = Math.max(0, Math.max(LINES[k].min || LINE_MIN, (LINES[k].base || LINE_BASE) + ((s.todt && s.todt.lineBonus[k]) || 0) - LINE_DROP * L.depth) - ((s.railUsed && s.railUsed[k]) || 0)); if (!CUT_SEVERS) { L.cuts = cutsOn(s, k); L.cutLoss = Math.min(CUT_TRAINS * L.cuts, Math.floor(L.ceiling / 2)); L.ceiling -= L.cutLoss; } L.units.sort((a, b) => a.far - b.far); }
+    for (const k in lines) { const L = lines[k]; L.demand = Math.ceil(L.demand); L.ceiling = Math.max(0, Math.max(LINES[k].min || LINE_MIN, (LINES[k].base || LINE_BASE) + ((s.todt && s.todt.lineBonus[k]) || 0) - (L.drop || 0)) - ((s.railUsed && s.railUsed[k]) || 0)); if (LINE_AGE && weather(s.turn) === 'winter') L.ceiling = Math.max(LINES[k].min || LINE_MIN, Math.round(L.ceiling * LINE_WINTER)); if (!CUT_SEVERS) { L.cuts = cutsOn(s, k); L.cutLoss = Math.min(CUT_TRAINS * L.cuts, Math.floor(L.ceiling / 2)); L.ceiling -= L.cutLoss; } L.units.sort((a, b) => a.far - b.far); }
     return lines;
   }
   // even provision per piece on every line until a ceiling forces otherwise; a priority line is filled first

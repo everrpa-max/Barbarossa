@@ -23,7 +23,7 @@ with sync_playwright() as p:
     for src in st['ex']:
         tapT(pg,src); tapT(pg,'Baranovichi')
     pg.screenshot(path='/home/claude/barbarossa/src/s4_exploit.png')
-    pg.click('#go'); pg.wait_for_timeout(150)
+    if pg.is_hidden('#modal'): pg.click('#go'); pg.wait_for_timeout(150)
     for i in range(40):
         if pg.is_visible('#snext'): break
         if pg.is_visible('#ball'): pg.click('#ball'); pg.wait_for_timeout(80)

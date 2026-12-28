@@ -551,10 +551,14 @@
   }
   const FOREST = ['Pinsk Marshes', 'Minsk', 'Bobruisk', 'Baranovichi', 'Polotsk', 'Vitebsk', 'Mogilev', 'Gomel', 'Roslavl', 'Bryansk', 'Velikiye Luki', 'Demyansk', 'Novgorod', 'Luga'];
   // partisans cut the rail in captured territory left without a garrison; light in 1941, heavier from 1942 and under a brutal occupation
+  const PART = [tn('PART41', 0.02), tn('PART42A', 0.05), tn('PART42B', 0.12)], PART_STEPPE = tn('PART_STEPPE', 0.01);
   function partisanChance(s, D, n) {
     if (!PARTISANS || s.ctrl[n] !== 'A' || info(D)[n].o !== 'S' || !s.rail[n] || ground(s.units[n]).length) return 0;
-    const late = s.turn >= 15, harsh = s.todt && s.todt.pow.seen > 0 && s.todt.pow.policy !== 'feed';
-    let p = (late ? 0.10 : 0.04) + (harsh ? (late ? 0.08 : 0.04) : 0); if (FOREST.includes(n)) p *= 2;
+    // partisans were a forest war: Belorussia, Bryansk and the north. Almost nothing in 1941, little until the summer of 1942, and next to none on the open steppe of the south
+    const harsh = s.todt && s.todt.pow.seen > 0 && s.todt.pow.policy !== 'feed', k = ZONE[n];
+    let p = s.turn < 15 ? PART[0] : s.turn < 26 ? PART[1] : PART[2];
+    if (!FOREST.includes(n)) p = k === 'S' || k === 'K' ? (s.turn < 26 ? 0 : PART_STEPPE) : p / 3;
+    if (harsh) p *= 1.5;
     if (nbrs(D, n).some((x) => s.ctrl[x] === 'A' && s.units[x].some((u) => TYPES[u.type].sec))) p *= SEC_ADJ; // security troops next door patrol this track too
     return Math.min(0.35, p * PARTISANS);
   }

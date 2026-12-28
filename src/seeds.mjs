@@ -1,7 +1,7 @@
 // name, lat, lon, owner (G Germany, F Finland, R Romania, H Hungary, S Soviet, X off-map), flags
 export const SEEDS = `
 East Prussia|54.9|21.2|G|src
-Suwalki|54.1|22.6|G
+Suwalki|54.2|23.0|G
 Warsaw|52.7|21.0|G|src
 Siedlce|52.0|22.5|G
 Lublin|51.2|22.7|G|src
@@ -11,8 +11,8 @@ Iasi|47.0|26.7|R|src
 Galati|45.2|27.9|R
 Helsinki|61.0|25.3|F|src
 Finnish Karelia|62.2|29.8|F
-Kaunas|55.2|23.8|S
-Vilnius|54.6|25.6|S
+Kaunas|55.4|23.9|S
+Vilnius|54.75|25.3|S
 Riga|56.9|24.3|S
 Daugavpils|56.0|26.7|S
 Tallinn|58.9|25.6|S
@@ -27,10 +27,10 @@ Demyansk|57.5|32.6|S
 Velikiye Luki|56.3|30.6|S
 Rzhev|56.4|34.0|S
 Kalinin|57.1|36.2|S
-Bialystok|53.1|23.2|S
-Grodno|53.8|24.4|S
+Bialystok|53.0|23.0|S
+Grodno|53.65|24.6|S
 Brest|52.1|24.1|S
-Baranovichi|53.1|26.0|S
+Baranovichi|53.0|26.3|S
 Minsk|54.0|27.7|S|obj
 Pinsk Marshes|52.0|27.0|S|marsh
 Bobruisk|53.0|29.2|S
@@ -40,7 +40,8 @@ Mogilev|54.0|30.4|S
 Gomel|52.3|30.9|S
 Smolensk|54.8|32.2|S|obj
 Roslavl|53.8|33.0|S
-Vyazma|55.3|34.4|S
+Vyazma|55.25|34.25|S
+Mozhaisk|55.45|36.15|S
 Bryansk|53.0|34.3|S
 Kaluga|54.4|36.2|S
 Moscow|55.8|37.6|S|obj,src

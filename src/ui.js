@@ -217,7 +217,7 @@
   function select(n) {
     if (n !== sel) railMode = false;
     sel = n; pick = {};
-    if (n && (S.phase === 'move1' || S.phase === 'move2')) for (const [k, list] of groups(G.movable(S, D, n))) pick[k] = T[k].air ? 0 : list.length;
+    if (n && (S.phase === 'move1' || S.phase === 'move2')) for (const [k, list] of groups(G.movable(S, D, n))) pick[k] = T[k].air || T[k].sec ? 0 : list.length;
     sheet(); draw();
   }
   function tap(n) {
@@ -257,7 +257,7 @@
     if (!sel && S.phase === 'logistics' && !G.SIMPLE) { box.innerHTML = report(); return; }
     box.className = more ? 'open' : '';
     const moreBtn = '<button type="button" id="more" aria-expanded="' + more + '">' + (more ? 'Less' : 'More') + '</button>';
-    if (!sel) { box.innerHTML = '<div class="bar"><h2>Turn ' + S.turn + '</h2><span class="tip">Tap a territory</span>' + moreBtn + '</div><div class="x"><p>Tap one of your territories, choose units, then tap a highlighted neighbour. Yellow is a move, red is an attack. Bright counters can still move; faded ones are done.</p>' + situation() + '<p class="hint">A bar under a counter means supply trouble: <b class="k s">amber</b> strained (attack −1, no exploitation), <b class="k o">red</b> out of supply. Supply follows your pieces as they move: a panzer that outruns it stops and fights weaker at once. When you pick units, a dot on each target shows the supply you would have there. A red ✕ is a rail line cut by partisans; a piece left in a captured territory prevents that. Signs over a name: ' + icHtml('food', FOODC.fresh) + ' food your infantry could live off, with the number of turns it lasts (' + icHtml('food', FOODC.active) + ' amber once they are eating it; no sign means nothing to take) · ' + icHtml('mtn') + ' mountains · ' + icHtml('snow') + ' passes snowed in · ' + icHtml('river') + ' river line · ' + icHtml('marsh') + ' marsh · ' + icHtml('fort') + ' fortress city · ' + icHtml('oil') + ' oilfield · ' + icHtml('part', '#c4281c') + ' track open to partisans because no ground piece stands there (red is a high risk, amber lower); a red ✕ is a cut made this turn. Tap any territory for what each does.</p></div>' + nextBtn() + (cloudOffer ? '<button type="button" class="next alt" id="restore">Restore the saved game of ' + G.dateOf(cloudOffer.turn) + '</button>' : '') + '<button type="button" class="link x" id="newgame">' + (wipe ? 'Tap again to erase this game and restart' : 'Start a new game') + '</button>'; return; }
+    if (!sel) { box.innerHTML = '<div class="bar"><h2>Turn ' + S.turn + '</h2><span class="tip">Tap a territory</span>' + moreBtn + '</div><div class="x"><p>Tap one of your territories, choose units, then tap a highlighted neighbour. Yellow is a move, red is an attack. Bright counters can still move; faded ones are done.</p>' + situation() + '<p class="hint">A bar under a counter means supply trouble: <b class="k s">amber</b> strained (attack −1, no exploitation), <b class="k o">red</b> out of supply. Soviet pieces do not always stand when attacked: some fall back, and the more of a territory’s neighbours you hold, the more of them give up instead. Fortress cities always stand. Supply follows your pieces as they move: a panzer that outruns it stops and fights weaker at once. When you pick units, a dot on each target shows the supply you would have there. A red ✕ is a rail line cut by partisans; a piece left in a captured territory prevents that. Signs over a name: ' + icHtml('food', FOODC.fresh) + ' food your infantry could live off, with the number of turns it lasts (' + icHtml('food', FOODC.active) + ' amber once they are eating it; no sign means nothing to take) · ' + icHtml('mtn') + ' mountains · ' + icHtml('snow') + ' passes snowed in · ' + icHtml('river') + ' river line · ' + icHtml('marsh') + ' marsh · ' + icHtml('fort') + ' fortress city · ' + icHtml('oil') + ' oilfield · ' + icHtml('part', '#c4281c') + ' track open to partisans because no ground piece stands there (red is a high risk, amber lower); a red ✕ is a cut made this turn. Tap any territory for what each does.</p></div>' + nextBtn() + (cloudOffer ? '<button type="button" class="next alt" id="restore">Restore the saved game of ' + G.dateOf(cloudOffer.turn) + '</button>' : '') + '<button type="button" class="link x" id="newgame">' + (wipe ? 'Tap again to erase this game and restart' : 'Start a new game') + '</button>'; return; }
     wipe = false;
     const fgS = fogged(sel);
     const t = by[sel], us = fgS ? [] : S.units[sel], mv = S.phase === 'move1' || S.phase === 'move2', own = S.ctrl[sel] === 'A', sup0 = G.supplyInfo(S, D);
@@ -313,7 +313,7 @@
       const next = Object.keys(S.battles)[0];
       if (next) return openBattle(next);
       G.nextPhase(S);
-      if (S.phase === 'move2') { undo = []; toast('Panzers that won may now advance one more territory.'); select(null); return; }
+      if (S.phase === 'move2') { undo = []; toast(S.blitz2 ? 'First day’s surprise: panzers that won again may advance a third time.' : 'Panzers that won may now advance one more territory.'); select(null); return; }
     }
     if (S.phase === 'soviet') return sovietTurn();
   }
@@ -334,6 +334,9 @@
   }
   function openBattle(n) {
     battle = G.startBattle(S, n, D); battle.avail = G.airInRange(S, D, n); battle.html = '';
+    const pcs = (k) => k + ' piece' + (k === 1 ? '' : 's');
+    if (battle.shock) { const x = battle.shock; battle.html = '<div class="rd"><b>Before a shot is fired</b><div>' + (x.gaveUp ? pcs(x.gaveUp) + ' lay down their arms. ' : '') + (x.fled ? pcs(x.fled) + ' fall back rather than stand.' : '') + '</div></div>'; }
+    if (!G.ground(battle.def).length) { battle.over = true; battle.result = 'won'; G.endBattle(S, battle); }
     if (!vbHome) vbHome = Object.assign({}, vb);
     $('card').className = ''; $('modal').className = 'peek'; $('modal').hidden = false; focusBattle(n); draw(); paintBattle();
   }
@@ -349,7 +352,7 @@
   }
   function round() {
     const r = G.rollRound(S, battle);
-    battle.html = battle.html.replace(/class="rd new"/g, 'class="rd"') + '<div class="rd new"><b>Round ' + battle.round + '</b><div>You ' + dice(r.aR) + ' <span>' + r.aHits + ' hit' + (r.aHits === 1 ? '' : 's') + '</span></div><div>They ' + dice(r.dR) + ' <span>' + r.dHits + ' hit' + (r.dHits === 1 ? '' : 's') + '</span></div>' + (battle.heavy ? '<div class="hv">' + (battle.heavyFirst ? 'Your anti-tank guns are bouncing off. These are tanks nobody briefed you on: T-34 and KV. ' : '') + battle.heavy + ' heavy tank piece' + (battle.heavy > 1 ? 's' : '') + ' identified (defence 3).</div>' : '') + '</div>'; battle.heavy = 0; battle.heavyFirst = false;
+    battle.html = battle.html.replace(/class="rd new"/g, 'class="rd"') + '<div class="rd new"><b>Round ' + battle.round + '</b><div>You ' + dice(r.aR) + ' <span>' + r.aHits + ' hit' + (r.aHits === 1 ? '' : 's') + '</span></div><div>They ' + dice(r.dR) + ' <span>' + r.dHits + ' hit' + (r.dHits === 1 ? '' : 's') + '</span></div>' + (r.gaveUp || r.fled ? '<div><b>The defence gives way.</b> ' + (r.gaveUp ? r.gaveUp + ' give up. ' : '') + (r.fled ? r.fled + ' fall back.' : '') + '</div>' : '') + (battle.heavy ? '<div class="hv">' + (battle.heavyFirst ? 'Your anti-tank guns are bouncing off. These are tanks nobody briefed you on: T-34 and KV. ' : '') + battle.heavy + ' heavy tank piece' + (battle.heavy > 1 ? 's' : '') + ' identified (defence 3).</div>' : '') + '</div>'; battle.heavy = 0; battle.heavyFirst = false;
   }
   $('card').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;

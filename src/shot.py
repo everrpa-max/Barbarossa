@@ -11,7 +11,7 @@ with sync_playwright() as p:
     tapT(pg,'Grodno'); tapT(pg,'Siedlce'); tapT(pg,'Brest'); tapT(pg,'Warsaw'); 
     pg.click('.st[data-k="G_inf"][data-d="-1"]'); tapT(pg,'Bialystok'); pg.screenshot(path='/home/claude/barbarossa/src/s2_queued.png')
     print('go:',pg.inner_text('#go'))
-    pg.click('#go'); pg.wait_for_timeout(150); pg.click('.st[data-a="1"]'); pg.click('#broll'); pg.wait_for_timeout(100); pg.screenshot(path='/home/claude/barbarossa/src/s3_battle.png')
+    pg.click('#go'); pg.wait_for_timeout(150); [pg.click(q) for q in ['.st[data-a="1"]','#broll'] if pg.query_selector(q)]; pg.wait_for_timeout(100); pg.screenshot(path='/home/claude/barbarossa/src/s3_battle.png')
     for i in range(12):
         if pg.is_hidden('#modal'): break
         if pg.query_selector('#ball'): pg.click('#ball')
@@ -24,10 +24,11 @@ with sync_playwright() as p:
         tapT(pg,src); tapT(pg,'Baranovichi')
     pg.screenshot(path='/home/claude/barbarossa/src/s4_exploit.png')
     pg.click('#go'); pg.wait_for_timeout(150)
-    for i in range(12):
-        if pg.query_selector('#snext'): break
-        if pg.query_selector('#ball'): pg.click('#ball'); pg.wait_for_timeout(80)
-        if pg.query_selector('#bnext'): pg.click('#bnext'); pg.wait_for_timeout(80)
+    for i in range(40):
+        if pg.is_visible('#snext'): break
+        if pg.is_visible('#ball'): pg.click('#ball'); pg.wait_for_timeout(80)
+        elif pg.is_visible('#bnext'): pg.click('#bnext'); pg.wait_for_timeout(80)
+        elif pg.is_hidden('#modal') and pg.is_visible('#go'): print('third move offered:', pg.inner_text('#phase')); pg.click('#go'); pg.wait_for_timeout(150)
     pg.screenshot(path='/home/claude/barbarossa/src/s5_soviet.png'); print(pg.inner_text('#card')[:500].replace('\n',' | '))
     pg.click('#snext'); pg.wait_for_timeout(150); pg.screenshot(path='/home/claude/barbarossa/src/s6_turn2.png')
     print('errors',errs, '| header:',pg.inner_text('header').replace('\n',' | '))

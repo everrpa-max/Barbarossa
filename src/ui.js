@@ -5,7 +5,8 @@
   const CC = { G: '#3f4a52', S: '#a3312a', R: '#8a6d1f', F: '#3f5f86', H: '#55702f', I: '#6b5b8a', B: '#a35a1f' };
   const WX = { clear: 'Clear', mud: 'Mud', frost: 'Frost', winter: 'Winter' };
   const WXNOTE = { mud: 'Mud season: panzers move 1 and cannot exploit.', winter: 'Deep winter: German attacks are at −1.', frost: 'The ground has frozen: movement is back to normal.', clear: 'The weather has cleared.' };
-  const KEY = 'barbarossa.save.v3'; // v3: wider map
+  const KEY = 'barbarossa.save.v4'; // v4: North Africa runs on the same clock, so earlier games are not carried over
+  try { localStorage.removeItem('barbarossa.save.v3'); } catch (e) {}
   const ZC = { N: '#2f6fb0', C: '#7a4fa3', S: '#8a5a2b', K: '#2f7d74' }; // rail line colours, kept apart from the green/amber/red of supply
   const zoneOf = (n) => G.ZONE[n] || (by[n].o === 'F' ? null : G.HOME[n]);
   const OWN = { G: 'Germany', F: 'Finland', R: 'Romania', H: 'Hungary', S: 'Soviet Union' };
@@ -99,7 +100,7 @@
     el('path', { d: 'M20 122h60M20 119v6M50 119v6M80 119v6', fill: 'none', 'stroke-width': 1 }, c); el('text', { x: 86, y: 125, class: 'c3' }, c).textContent = '0 — 150 — 300 km';
   }
   // ---- game state ----
-  let S = load() || G.newGame(D), undo = [], sel = null, pick = {}, battle = null, wipe = false;
+  let S = load() || G.newGame(D), undo = [], sel = null, pick = {}, battle = null, battleAf = null, wipe = false;
   function load() { try { const o = JSON.parse(localStorage.getItem(KEY) || 'null'); return o && o.ctrl && o.units && o.ctrl.Moscow ? G.migrate(o, D) : null; } catch (e) { return null; } }
   // saves go to this device and, when the page is allowed to, to the artifact's own store, which survives updates and other devices
   let cloud = null, cloudBusy = false, cloudNext = null, cloudOffer = null, touched = false;
@@ -111,7 +112,7 @@
     Promise.resolve().then(() => cloud.set(rec)).catch(() => {}).then(() => { cloudBusy = false; if (cloudNext) { const n = cloudNext; setTimeout(() => pushCloud(n), 1500); } });
   }
   function adopt(rec) { try { const o = JSON.parse(rec.json); if (!(o && o.ctrl && o.units && o.ctrl.Moscow)) return; booting = true; S = G.migrate(o, D); undo = []; battle = null; railMode = false; $('modal').hidden = true; select(null); boot(); booting = false; cloudNext = null; toast('Saved game restored: ' + G.dateOf(S.turn) + '.'); } catch (e) {} }
-  function save() { if (battle || S.phase === 'soviet') return; persist(); }
+  function save() { if (battle || battleAf || S.phase === 'soviet') return; persist(); }
   const groups = (us) => { const g = {}; for (const u of us) { const k = u.hvy && u.known ? 'S_hvy' : u.type; (g[k] = g[k] || []).push(u); } return G.ORDER.filter((k) => g[k]).map((k) => [k, g[k]]); };
 
   const SUPC = { full: '#3c9a52', strained: '#f2a93b', out: '#d0281c' };
@@ -268,6 +269,7 @@
     box.innerHTML = h;
   }
   $('sheet').addEventListener('click', (e) => {
+    if (theatre === 'af') return sheetAfClick(e);
     if (e.target.closest('#more')) { more = !more; return sheet(); }
     if (e.target.closest('#rail')) { railMode = !railMode; sheet(); return draw(); }
     if (e.target.closest('#restore')) { const o = cloudOffer; cloudOffer = null; return adopt(o); }
@@ -281,8 +283,9 @@
     const k = b.dataset.k, max = G.movable(S, D, sel).filter((u) => u.type === k).length;
     pick[k] = Math.min(max, Math.max(0, (pick[k] || 0) + +b.dataset.d)); sheet(); draw();
   });
-  $('undo').addEventListener('click', () => { const u = undo.pop(); if (!u) return; S = G.restore(u.txt); select(u.sel); });
+  $('undo').addEventListener('click', () => { const u = undo.pop(); if (!u) return; S = G.restore(u.txt); if (theatre === 'af') { selAf = u.selAf || null; pickAf = {}; return refreshAf(); } select(u.sel); });
   $('go').addEventListener('click', () => {
+    if (theatre === 'af') return afGo();
     if (S.phase === 'logistics') { G.signOff(S, D); undo = []; return select(null); }
     if (S.phase === 'move1' || S.phase === 'move2') { G.nextPhase(S); undo = []; }
     select(null); advance();
@@ -294,7 +297,11 @@
       G.nextPhase(S);
       if (S.phase === 'move2') { undo = []; toast(S.turn === 1 && S.blitz2 ? 'First day’s surprise: panzers that won again may advance a third time.' : 'Panzers that won may now advance one more territory.'); select(null); return; }
     }
-    if (S.phase === 'soviet') return sovietTurn();
+    if (S.phase === 'soviet') { // both theatres must be finished before the enemy replies
+      if (G.afPending(S)) { toast('You still have battles to fight in North Africa.'); if (theatre !== 'af') setTheatre('af'); return afAdvance(); }
+      if (theatre === 'af') setTheatre('ru');
+      return sovietTurn();
+    }
   }
 
   // ---- battle dialog ----
@@ -337,8 +344,9 @@
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.rail) { const at = G.detrain(S, D, b.dataset.rail); if (at) toast('Infantry detrained at ' + at + '.'); save2(); return afterArrivals(); }
     if (b.id === 'railok') { for (const f of G.freshInf(S)) delete f.u.fresh; save2(); return afterArrivals(); }
-    if (b.id === 'snext') { $('modal').hidden = true; const rpt = G.newTurn(S, D); undo = []; select(null); const msg = (rpt.changed ? WXNOTE[rpt.weather] + ' ' : '') + (rpt.arrivals.length ? 'Reinforcements: ' + rpt.arrivals.join(', ') + '. ' : '') + (rpt.converted ? 'Rail regauged in ' + rpt.converted + ' territor' + (rpt.converted > 1 ? 'ies' : 'y') + '. ' : '') + (rpt.worn ? rpt.worn + ' panzer piece' + (rpt.worn > 1 ? 's' : '') + ' worn down a step.' : ''); if (msg) toast(msg); return afterArrivals(); }
+    if (b.id === 'snext') { $('modal').hidden = true; const rpt = G.newTurn(S, D); ensureAf(); for (const x of G.afNewTurn(S, DA)) rpt.arrivals.push(x); selAf = null; pickAf = {}; undo = []; select(null); const msg = (rpt.changed ? WXNOTE[rpt.weather] + ' ' : '') + (rpt.arrivals.length ? 'Reinforcements: ' + rpt.arrivals.join(', ') + '. ' : '') + (rpt.converted ? 'Rail regauged in ' + rpt.converted + ' territor' + (rpt.converted > 1 ? 'ies' : 'y') + '. ' : '') + (rpt.worn ? rpt.worn + ' panzer piece' + (rpt.worn > 1 ? 's' : '') + ' worn down a step.' : ''); if (msg) toast(msg); return afterArrivals(); }
     if (b.dataset.m && S.todt && S.todt.open) return meetingClick(b);
+    if (battleAf) return battleAfClick(b);
     if (!battle) return;
     if (b.dataset.a) { const d = +b.dataset.a; if (d > 0 && battle.air.length < battle.avail.length) { const nx = battle.avail[battle.air.length], same = battle.air.filter((a) => G.depotOf(a.base) === G.depotOf(nx.base)).length; if (same < G.fuelAt(S, nx.base)) battle.air.push(nx); } if (d < 0) battle.air.pop(); return paintBattle(); }
     if (b.id === 'broll') { round(); if (battle.over) G.endBattle(S, battle); draw(); return paintBattle(); }
@@ -393,15 +401,22 @@
   function save2() { persist(); }
   function sovietTurn() {
     const log = G.sovietPhase(S, D).filter((l) => !(G.FOG && l.fog)); seen = { turn: 0, m: {} }; draw();
+    ensureAf(); const logB = G.afReply(S, DA);
     $('card').className = ''; $('modal').className = '';
-    $('card').innerHTML = '<h2>Soviet reply</h2><p class="hint">' + G.dateOf(S.turn) + '. ' + (S.turn < 9 ? 'The Red Army is under orders to stand fast.' : 'The Red Army may now give ground.') + '</p><ul class="log">' + log.map((l) => '<li class="' + l.k + '">' + l.text + '</li>').join('') + '</ul><p class="hint">Losses so far: Soviet ' + S.lost.S + ' pieces (' + S.lost.surr + ' surrendered), Axis ' + S.lost.A + '.</p>' + (G.victory(S) && !S.vicShown ? '<div class="item"><h3>Victory</h3><p>You have held Moscow, Leningrad and Rostov together through two Soviet replies. The Soviet state can no longer sustain the war west of the Urals. You may play on.</p></div>' : '') + '<div class="btns"><button type="button" id="snext" class="pri">Start turn ' + (S.turn + 1) + '</button></div>'; if (G.victory(S)) S.vicShown = true;
+    $('card').innerHTML = '<h2>Soviet reply</h2><p class="hint">' + G.dateOf(S.turn) + '. ' + (S.turn < 9 ? 'The Red Army is under orders to stand fast.' : 'The Red Army may now give ground.') + '</p><ul class="log">' + log.map((l) => '<li class="' + l.k + '">' + l.text + '</li>').join('') + '</ul><h2 style="margin-top:14px">British reply</h2><ul class="log">' + logB.map((l) => '<li class="' + l.k + '">' + l.text + '</li>').join('') + '</ul><p class="hint">Losses so far: Soviet ' + S.lost.S + ' pieces (' + S.lost.surr + ' surrendered), Axis ' + S.lost.A + '.</p>' + (G.victory(S) && !S.vicShown ? '<div class="item"><h3>Victory</h3><p>You have held Moscow, Leningrad and Rostov together through two Soviet replies. The Soviet state can no longer sustain the war west of the Urals. You may play on.</p></div>' : '') + '<div class="btns"><button type="button" id="snext" class="pri">Start turn ' + (S.turn + 1) + '</button></div>'; if (G.victory(S)) S.vicShown = true;
     $('modal').hidden = false;
   }
   let toastT; function toast(msg) { const t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => (t.hidden = true), 6000); }
 
   // ---- pan, pinch and tap ----
+  let theatre = 'ru', selAf = null, pickAf = {}; const vbSaved = { af: null };
   let vb = { x: 60, y: 560, w: 520, h: 520 };
-  const setVB = () => svg.setAttribute('viewBox', vb.x + ' ' + vb.y + ' ' + vb.w + ' ' + vb.h);
+  const setVB = () => { // the view never leaves the drawn map
+    const M = theatre === 'af' ? DA : D, r = svg.getBoundingClientRect(), ar = r.width ? r.height / r.width : vb.h / vb.w, maxW = Math.min(M.W, M.H / ar);
+    if (vb.w > maxW) { const cx = vb.x + vb.w / 2, cy = vb.y + vb.h / 2; vb.w = maxW; vb.x = cx - vb.w / 2; vb.h = vb.w * ar; vb.y = cy - vb.h / 2; }
+    if (vb.h > M.H) vb.h = M.H;
+    vb.x = Math.min(Math.max(vb.x, 0), M.W - vb.w); vb.y = Math.min(Math.max(vb.y, 0), Math.max(0, M.H - vb.h));
+    svg.setAttribute('viewBox', vb.x + ' ' + vb.y + ' ' + vb.w + ' ' + vb.h); };
   function toMap(cx, cy) { const r = svg.getBoundingClientRect(), s = Math.max(vb.w / r.width, vb.h / r.height), ox = (r.width - vb.w / s) / 2, oy = (r.height - vb.h / s) / 2; return { x: vb.x + (cx - r.left - ox) * s, y: vb.y + (cy - r.top - oy) * s, s }; }
   function zoom(k, cx, cy) { const p = toMap(cx, cy), nw = Math.min(Math.max(vb.w * k, 160), (theatre === 'af' ? DA : D).W * 1.6), kk = nw / vb.w; vb.x = p.x - (p.x - vb.x) * kk; vb.y = p.y - (p.y - vb.y) * kk; vb.w = nw; vb.h *= kk; }
   const pts = new Map(); let moved = 0, last = null, downT = null;
@@ -442,29 +457,72 @@
     el('text', { x: byA.Qattara.xy[0], y: byA.Qattara.xy[1] + 10, 'text-anchor': 'middle', class: 'zl', fill: '#6b655c' }, gAN).textContent = 'Qattara Depression';
     DA.T.forEach((t) => { if (t.o === 'X') return; const obj = t.f.includes('obj'), ds = t.f.includes('desert');
       el('text', { x: t.xy[0], y: t.xy[1] - 12, 'text-anchor': 'middle', class: 'lab' + (obj ? ' obj' : '') }, gAN).textContent = (obj ? '★ ' : '') + t.n + (t.f.includes('port') ? ' ⚓' : ''); }); }
-  let theatre = 'ru', selAf = null; const vbSaved = { af: null };
+  function ensureAf() { if (!S.af || !S.af.phase) G.afInit(S, DA); return S.af; }
+  const afMv = () => S.af.phase === 'move1' || S.af.phase === 'move2';
+  const pickedAf = () => { const out = []; for (const [k, list] of groups(G.afMovable(S, DA, selAf))) list.slice(0, pickAf[k] || 0).forEach((x) => out.push(x.id)); return out; };
+  function destAf() { const out = {}; if (!selAf || !afMv() || S.af.ctrl[selAf] !== 'A') return out; const ids = pickedAf(), us = S.af.units[selAf].filter((x) => ids.includes(x.id));
+    for (const to of G.nbrs(DA, selAf)) if (us.some((x) => !G.afBlocked(S, DA, x, selAf, to))) out[to] = S.af.ctrl[to] !== 'A' && S.af.units[to].some((x) => T[x.type].side === 'B' && !T[x.type].air && x.steps > 0) ? 'attack' : 'move'; return out; }
   function drawAf() {
-    if (!S.af) G.afInit(S, DA);
-    const A = S.af; while (gAU.firstChild) gAU.removeChild(gAU.firstChild);
-    DA.T.forEach((t) => { if (t.o === 'X') return; const c = A.ctrl[t.n], ds = t.f.includes('desert'); pathsA[t.n].setAttribute('fill', AFILL[c + (ds ? 'd' : '')]); pathsA[t.n].classList.toggle('sel', selAf === t.n);
-      const rows = groups(A.units[t.n]); rows.forEach(([k, list], j) => counter(t.xy[0] + (j - (rows.length - 1) / 2) * 24, t.xy[1] + 4, k, list, '', null, gAU)); });
+    const A = ensureAf(), dest = destAf(), supA = G.afSupplied(A, DA, 'A'); while (gAU.firstChild) gAU.removeChild(gAU.firstChild);
+    DA.T.forEach((t) => { if (t.o === 'X') return; const c = A.ctrl[t.n], ds = t.f.includes('desert'), us = A.units[t.n];
+      pathsA[t.n].setAttribute('fill', AFILL[c + (ds ? 'd' : '')]);
+      pathsA[t.n].setAttribute('class', 't' + (t.n === selAf ? ' sel' : '') + (dest[t.n] ? (dest[t.n] === 'attack' ? ' atk' : ' nb') : '') + (us.some((x) => x.oos) ? ' oos' : ''));
+      const rows = groups(us), can = afMv() && c === 'A' ? G.afMovable(S, DA, t.n).map((x) => x.id) : [];
+      rows.forEach(([k, list], j) => counter(t.xy[0] + (j - (rows.length - 1) / 2) * 24, t.xy[1] + 4, k, list, T[k].side === 'A' && afMv() && !list.some((x) => can.includes(x.id)) ? 'spent' : '', list.some((x) => x.oos) ? 'out' : null, gAU));
+      const at = groups(A.battles[t.n] || []); at.forEach(([k, list], j) => counter(t.xy[0] + (j - (at.length - 1) / 2) * 24, t.xy[1] + 23, k, list, 'atkc', null, gAU)); });
   }
-  function afChrome() { $('date').textContent = G.dateOf(S.turn); $('objs').textContent = '★ 0/3'; $('phase').textContent = 'North Africa · view only'; $('go').disabled = true; $('undo').disabled = true; }
+  const AFP = { move1: 'Move', combat1: 'Battles', move2: 'Exploit', combat2: 'Battles', done: 'Done for this fortnight' };
+  function afChrome() { const A = ensureAf(), nb = Object.keys(A.battles).length;
+    $('date').textContent = G.dateOf(S.turn); $('objs').textContent = '★ ' + G.afObjectives(S) + '/3'; $('phase').textContent = 'Africa · ' + AFP[A.phase];
+    $('go').textContent = A.phase === 'done' ? 'Done' : nb ? 'Fight ' + nb + (nb > 1 ? ' battles' : ' battle') : A.phase === 'move1' ? 'End moves' : 'End turn'; $('go').disabled = A.phase === 'done'; $('undo').disabled = !undo.length; }
+  function refreshAf() { drawAf(); afChrome(); sheetAf(); save(); }
   function sheetAf() {
-    const box = $('sheet'); box.className = 'open';
-    if (!selAf) { box.innerHTML = '<h2>North Africa</h2><p class="hint">Tap a territory to see who holds it. The solid line is the coast road, which every piece can use. Dotted tracks lead into the open desert: panzers and motorised pieces only. Blue dashes are the convoy routes from Italy to your three ports, all within reach of Malta.</p>'; return; }
-    const t = byA[selAf], A = S.af, tags = [A.ctrl[selAf] === 'A' ? 'Axis-held' : 'British-held'];
-    tags.push(t.f.includes('desert') ? 'open desert: panzers and motorised pieces only' : 'on the coast road');
-    if (t.f.includes('port')) tags.push('port'); if (t.f.includes('fort')) tags.push('fortress'); if (t.f.includes('obj')) tags.push('objective'); if (selAf === 'El Alamein') tags.push('the Qattara Depression closes the desert to the south: no way round');
-    const us = A.units[selAf], mine = us.filter((u) => T[u.type].side === 'A'), theirs = us.filter((u) => T[u.type].side !== 'A');
-    box.innerHTML = '<h2>' + selAf + '</h2><p class="hint">' + tags.join(' · ') + '</p>' + (mine.length ? '<p class="units">' + unitLine(S, mine) + '</p>' : '') + (theirs.length ? '<p class="units">' + unitLine(S, theirs) + '</p>' : '') + (!us.length ? '<p class="hint">Nobody here.</p>' : '');
+    const box = $('sheet'), A = ensureAf(); box.className = 'open';
+    if (!selAf) { box.innerHTML = '<h2>North Africa</h2><p class="hint">' + (A.phase === 'done' ? 'Your moves here are finished for this fortnight. Switch back to Russia; the British reply when both fronts are done.' : 'Tap one of your territories, choose pieces, then tap a highlighted neighbour. The solid line is the coast road. Dotted tracks cross the open desert: panzers, armour and motorised pieces only, and armour fights at +1 there. A piece that cannot trace through your ground to a port you hold is cut off and will give up within a month.') + '</p>'; return; }
+    const t = byA[selAf], own = A.ctrl[selAf] === 'A', tags = [own ? 'Axis-held' : 'British-held'];
+    tags.push(t.f.includes('desert') ? 'open desert: armour +1, no marching infantry' : 'on the coast road');
+    if (t.f.includes('port')) tags.push('port: a supply source for whoever holds it'); if (t.f.includes('fort')) tags.push('fortress: defenders +1, never give ground'); if (t.f.includes('obj')) tags.push('objective'); if (selAf === 'El Alamein') tags.push('the Qattara Depression closes the desert to the south: no way round');
+    if (own && !G.afSupplied(A, DA, 'A').has(selAf)) tags.push('<b class="k o">cut off</b>');
+    const us = A.units[selAf], mine = us.filter((x) => T[x.type].side === 'A'), theirs = us.filter((x) => T[x.type].side !== 'A'), can = own && afMv() ? groups(G.afMovable(S, DA, selAf)) : [];
+    const line = (list) => groups(list).map(([k, l]) => { const dmg = l.filter((x) => x.steps < T[k].steps).length; return '<span><b>' + l.length + '</b> ' + T[k].n.toLowerCase() + (dmg ? ' <i>(' + dmg + ' damaged)</i>' : '') + '</span>'; }).join('');
+    let h = '<h2>' + selAf + '</h2><p class="hint">' + tags.join(' · ') + '</p>';
+    if (can.length) { h += '<div class="rows">' + can.map(([k, list]) => '<div class="row"><span class="nm">' + T[k].n + ' <small>' + (T[k].air ? 'rebase or support a battle' : 'att ' + T[k].a + ' · def ' + T[k].d + (G.mobile(list[0]) ? ' · desert' : ' · road only')) + '</small></span><button type="button" class="st" data-k="' + k + '" data-d="-1" aria-label="Fewer">−</button><b class="q">' + (pickAf[k] || 0) + '/' + list.length + '</b><button type="button" class="st" data-k="' + k + '" data-d="1" aria-label="More">+</button></div>').join('') + '</div><p class="hint">Tap a highlighted territory to send them. Yellow is a move, red is an attack.</p>'; }
+    else { h += (mine.length ? '<p class="units">' + line(mine) + '</p>' : '') + (theirs.length ? '<p class="units">' + line(theirs) + '</p>' : '') + (!us.length ? '<p class="hint">Nobody here.</p>' : ''); }
+    if (A.battles[selAf]) h += '<p class="hint"><b>Attacking with:</b> ' + line(A.battles[selAf]).replace(/<\/?span>/g, ' ') + '</p>';
+    box.innerHTML = h;
   }
-  function tapAf(n) { selAf = selAf === n ? null : n; drawAf(); sheetAf(); }
+  function sheetAfClick(e) { const b = e.target.closest('.st'); if (!b || !selAf) return; const k = b.dataset.k, max = G.afMovable(S, DA, selAf).filter((x) => x.type === k).length; pickAf[k] = Math.min(max, Math.max(0, (pickAf[k] || 0) + +b.dataset.d)); drawAf(); sheetAf(); }
+  function selectAf(n) { selAf = n; pickAf = {}; if (n && afMv() && S.af.ctrl[n] === 'A') for (const [k, list] of groups(G.afMovable(S, DA, n))) pickAf[k] = T[k].air ? 0 : list.length; refreshAf(); }
+  function tapAf(n) { ensureAf();
+    if (selAf && n !== selAf && afMv()) { const dest = destAf(); if (dest[n]) { undo.push({ txt: G.snapshot(S), selAf }); G.afMove(S, DA, selAf, n, pickedAf()); return selectAf(dest[n] === 'move' && G.afMovable(S, DA, n).length ? n : selAf); } }
+    selectAf(selAf === n ? null : n); }
+  function afGo() { const A = ensureAf(); if (A.phase === 'move1' || A.phase === 'move2') { G.afNextPhase(S); undo = []; } selAf = null; afAdvance(); }
+  function afAdvance() { const A = S.af;
+    if (A.phase === 'combat1' || A.phase === 'combat2') { const next = Object.keys(A.battles)[0]; if (next) return openBattleAf(next); G.afNextPhase(S); if (A.phase === 'move2') { undo = []; toast('Armour and motorised pieces that won may advance one more territory.'); return refreshAf(); } }
+    refreshAf(); if (A.phase === 'done' && S.phase === 'soviet') return advance(); if (A.phase === 'done') toast('North Africa is done for this fortnight.'); }
+  const sideAf = (us, mode, b) => groups(us.filter((x) => x.steps > 0)).map(([k, list]) => list.length + ' ' + T[k].n.toLowerCase() + ' <small>(' + Math.max(...list.map((x) => G.afVal(x, mode, b))) + ')</small>').join(', ') || 'none left';
+  function openBattleAf(n) { battleAf = G.afStartBattle(S, DA, n); battleAf.avail = G.afAir(S, DA, n, 'A'); battleAf.html = ''; if (!vbHome) vbHome = Object.assign({}, vb);
+    $('card').className = ''; $('modal').className = 'peek'; $('modal').hidden = false; const r = svg.getBoundingClientRect(), w = 330, hh = w * r.height / r.width, [x, y] = byA[n].xy; flyTo({ x: x - w / 2, y: y - hh * 0.2, w, h: hh }); drawAf(); paintBattleAf(); }
+  function paintBattleAf() { const b = battleAf;
+    let h = '<h2>Battle of ' + b.target + '</h2><div class="vs"><div><b>You attack</b><br>' + sideAf(b.att.concat(b.air), 'a', b) + '</div><div><b>British defend</b><br>' + sideAf(b.def, 'd', b) + '</div></div>';
+    if (!b.round && b.avail.length) h += '<div class="row air"><span class="nm">Luftwaffe support <small>' + b.avail.length + ' in range</small></span><button type="button" class="st" data-a="-1" aria-label="Less air support">−</button><b class="q">' + b.air.length + '</b><button type="button" class="st" data-a="1" aria-label="More air support">+</button></div>';
+    h += '<div class="rounds">' + (b.html || '<p class="hint">Numbers in brackets are what each piece needs to roll, or lower, to hit.' + (b.desert ? ' Open desert: armour on both sides is at +1.' : '') + (b.fort ? ' A fortress: +1 for the defenders, and they will not give ground.' : ' British armour and lorried infantry may slip away if a round goes against them.') + '</p>') + '</div>';
+    if (b.over) h += '<p class="res ' + b.result + '">' + (b.result === 'won' ? 'Victory. ' + b.target + ' is yours.' : b.result === 'retreat' ? 'You broke off the attack.' : 'The attack failed.') + '</p><div class="btns"><button type="button" id="bnext" class="pri">Continue</button></div>';
+    else h += '<div class="btns"><button type="button" id="broll" class="pri">Roll round ' + (b.round + 1) + '</button><button type="button" id="ball">Finish battle</button><button type="button" id="bret">' + (b.round ? 'Retreat' : 'Call off') + '</button></div>';
+    $('card').innerHTML = h; const rr = $('card').querySelector('.rounds'); rr.scrollTop = rr.scrollHeight; }
+  function roundAf() { const b = battleAf, r = G.afRound(S, b);
+    b.html = b.html.replace(/class="rd new"/g, 'class="rd"') + '<div class="rd new"><b>Round ' + b.round + '</b><div>You ' + dice(r.aR) + ' <span>' + r.aHits + ' hit' + (r.aHits === 1 ? '' : 's') + '</span></div><div>They ' + dice(r.dR) + ' <span>' + r.dHits + ' hit' + (r.dHits === 1 ? '' : 's') + '</span></div>' + (r.fled ? '<div><b>' + r.fled + ' British piece' + (r.fled > 1 ? 's slip' : ' slips') + ' away down the road.</b></div>' : '') + '</div>'; }
+  function battleAfClick(b) { const B = battleAf;
+    if (b.dataset.a) { const d = +b.dataset.a; if (d > 0 && B.air.length < B.avail.length) B.air.push(B.avail[B.air.length]); if (d < 0) B.air.pop(); return paintBattleAf(); }
+    if (b.id === 'broll') { roundAf(); if (B.over) G.afEndBattle(S, B); drawAf(); return paintBattleAf(); }
+    if (b.id === 'ball') { let n = 0; while (!B.over && n++ < 40) roundAf(); G.afEndBattle(S, B); drawAf(); return paintBattleAf(); }
+    if (b.id === 'bret') { G.afEndBattle(S, B, true); drawAf(); return paintBattleAf(); }
+    if (b.id === 'bnext') { battleAf = null; $('modal').hidden = true; $('modal').className = ''; if (!Object.keys(S.af.battles).length && vbHome) { flyTo(vbHome); vbHome = null; } return afAdvance(); } }
   function setTheatre(k) {
-    if (k === theatre) return; const keep = { x: vb.x, y: vb.y, w: vb.w, h: vb.h }, ar = vb.h / vb.w; vbSaved[theatre] = keep; theatre = k;
+    if (k === theatre) return; const keep = { x: vb.x, y: vb.y, w: vb.w, h: vb.h }, ar = vb.h / vb.w; vbSaved[theatre] = keep; theatre = k; undo = [];
     gRU.setAttribute('display', k === 'ru' ? '' : 'none'); gAF.setAttribute('display', k === 'af' ? '' : 'none'); $('th').textContent = k === 'af' ? '‹ Russia' : 'Africa ›';
     vb = vbSaved[k] || { x: byA.Tobruk.xy[0] - 250, y: byA.Tobruk.xy[1] - 230 * ar, w: 520, h: 520 * ar }; setVB();
-    if (k === 'af') { drawAf(); afChrome(); sheetAf(); } else { $('go').disabled = false; draw(); sheet(); }
+    if (k === 'af') { selAf = null; refreshAf(); } else { $('go').disabled = false; draw(); sheet(); }
   }
   $('th').addEventListener('click', () => { if (battle || !$('modal').hidden) return; setTheatre(theatre === 'af' ? 'ru' : 'af'); });
   setVB(); select(null);
@@ -477,11 +535,11 @@
     try {
       if (!window.claude || !window.claude.use) return;
       const db = await window.claude.use('db'); if (!db) return;
-      const ref = db.doc('saves/game'); let rec = null;
+      const ref = db.doc('saves/game4'); let rec = null;
       try { const snap = await ref.get(); if (snap && snap.exists) rec = snap.data(); } catch (e) {}
       if (rec && rec.json && (rec.at || 0) > (S.savedAt || 0)) { if (!touched) adopt(rec); else if (rec.turn > S.turn) { cloudOffer = { json: rec.json, at: rec.at, turn: rec.turn }; sheet(); toast('A saved game from ' + G.dateOf(rec.turn) + ' was found. Open More to restore it.'); } }
       cloud = ref; if (cloudNext) pushCloud(cloudNext);
     } catch (e) {}
   })();
-  window.__dbg = { setTheatre, tapAf, theatre: () => theatre, tap, state: () => S, pos: (n) => { const r = svg.getBoundingClientRect(), s = Math.max(vb.w / r.width, vb.h / r.height), ox = (r.width - vb.w / s) / 2, oy = (r.height - vb.h / s) / 2; return { x: r.left + ox + (by[n].xy[0] - vb.x) / s, y: r.top + oy + (by[n].xy[1] - 30 - vb.y) / s }; } };
+  window.__dbg = { DA, G, setTheatre, tapAf, theatre: () => theatre, tap, state: () => S, pos: (n) => { const r = svg.getBoundingClientRect(), s = Math.max(vb.w / r.width, vb.h / r.height), ox = (r.width - vb.w / s) / 2, oy = (r.height - vb.h / s) / 2; return { x: r.left + ox + (by[n].xy[0] - vb.x) / s, y: r.top + oy + (by[n].xy[1] - 30 - vb.y) / s }; } };
 })();

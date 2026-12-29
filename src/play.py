@@ -11,7 +11,6 @@ with sync_playwright() as p:
     for step in range(60):
         if pg.is_visible('[data-m="close"]'):
             if 'meet' not in shot: pg.screenshot(path='p_meet.png'); shot.add('meet')
-            if pg.locator('[data-m="close"]').is_disabled(): pg.click('[data-m="pow"] >> nth=0'); pg.wait_for_timeout(100)
             if 'meet2' not in shot: pg.eval_on_selector('#card','e=>e.scrollTop=e.scrollHeight'); pg.screenshot(path='p_meet2.png'); shot.add('meet2')
             pg.click('[data-m="close"]')
         elif pg.is_visible('[data-rail]'):

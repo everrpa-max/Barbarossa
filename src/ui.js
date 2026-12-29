@@ -230,31 +230,9 @@
     select(n);
   }
   const unitLine = (s, us) => groups(us).map(([k, list]) => { const dmg = list.filter((u) => u.steps < T[k].steps).length; return '<span><b>' + list.length + '</b> ' + T[k].n.toLowerCase() + (dmg ? ' <i>(' + dmg + ' damaged)</i>' : '') + (T[k].armor && T[k].side === 'A' ? ' <small>wear ' + Math.max(...list.map((u) => u.wear || 0)) + '/' + G.WEAR_MAX + '</small>' : '') + '</span>'; }).join('');
-  function report() {
-    const info = G.supplyInfo(S, D), lines = G.linePlan(S, D, info), al = S.alloc || G.defaultAlloc(S, lines), res = G.supplyStatus(S, D, al, info, lines);
-    const used = Object.keys(lines).filter((k) => lines[k].pool).reduce((a, k) => a + al[k], 0);
-    let h = '<h2>Logistics report</h2><p>' + G.dateOf(S.turn) + ' · ' + G.poolNow(S) + ' trains to share' + (G.powTrains(S) ? ' (after ' + G.powTrains(S) + ' feeding prisoners)' : '') + ' · ' + (G.poolNow(S) - used) + ' unassigned</p><div class="rows">';
-    const fp = G.OIL ? G.fuelPlan(S, D) : null, shown = Object.keys(G.LINES).filter((k) => k !== 'K' || (fp ? fp.K.open : lines.K.demand));
-    for (const k of shown) { const L = lines[k], sh = res.short[k];
-      h += '<div class="row ln"><span class="nm"><i class="sw" style="background:' + ZC[k] + '"></i>' + L.name + ' <small>needs ' + L.demand + ' · carries ' + L.ceiling + (L.head && L.depth ? ' to ' + L.head : '') + '</small><br><small class="' + (sh ? 'bad' : 'ok') + '">' + (sh ? sh + ' piece' + (sh > 1 ? 's' : '') + ' go short' : 'all supplied') + '</small> <small>· stockpile ' + ((S.stock || {})[k] || 0) + (res.use[k] ? ', using ' + res.use[k] : '') + (res.gain[k] ? ', banking ' + res.gain[k] : '') + '</small>' + (fp && fp[k].open ? '<br><small class="' + (fp[k].have < Math.min(4, fp[k].want) ? 'bad' : '') + '">fuel depot <b>' + fp[k].have + '</b>/' + G.DEPOT_CAP + ((S.fuelSent || {})[k] ? ' (+' + S.fuelSent[k] + ' arrived)' : '') + ' · line lifts ' + fp[k].lift + ' a turn</small>' : '') + '</span><button type="button" class="st" data-line="' + k + '" data-d="-1" aria-label="Fewer trains to ' + L.name + '">−</button><b class="q">' + al[k] + '</b><button type="button" class="st" data-line="' + k + '" data-d="1" aria-label="More trains to ' + L.name + '">+</button></div>'; }
-    h += '</div>';
-    { const p = S.todt && S.todt.pow; if (p && (p.seen || p.held)) { const feed = p.policy === 'feed', cost = Math.ceil(p.held / 4), west = p.moving.reduce((a, m) => a + m.n, 0);
-      h += '<div class="item"><h3>Prisoners of war: ' + p.held + ' piece' + (p.held === 1 ? '' : 's') + ' held</h3><p>' + (feed ? 'You are feeding them and moving them west. That takes <b>' + cost + ' train' + (cost === 1 ? '' : 's') + '</b> out of your pool this turn. ' + west + ' on the way, ' + p.labour + ' at work in German industry (+' + G.labourBonus(S) + ' Industry).' : 'They are in open camps with almost no food, at no cost in trains. ' + p.dead + ' piece' + (p.dead === 1 ? '' : 's') + ' worth have died. Soviet troops now surrender ' + Math.round((S.surr || 0.67) * 100) + '% of the time when cut off.') + '</p><div class="prio"><button type="button" data-pow="feed" class="' + (feed ? 'on' : '') + '">Feed, move west</button><button type="button" data-pow="neglect" class="' + (feed ? '' : 'on') + '">Leave in camps</button></div><p class="hint">Feeding costs 1 train a turn for every 4 pieces held. Two pieces a turn go west and reach the factories about 2 months later: +1 Industry for every 5, up to +3. Left in the camps, half of those held die each turn and the surrender rate falls 3 points a turn, down to 35%.</p></div>'; } }
-    if (G.OIL) { const p = G.fuelParts(S); h += '<div class="item"><h3>Oil</h3><p>Reich stock <b>' + S.fuel + '</b>, income <b>' + G.fuelIncome(S) + '</b> a turn: ' + p.alloc + ' allotted by the ministry, ' + (p.ploesti ? (p.ploesti - p.raid) + ' from Ploesti' + (p.raid ? ' (Soviet bombers from Crimea cost ' + p.raid + ')' : '') : 'Ploesti lost') + (p.wells ? ', ' + p.wells + ' by tanker from the Caucasus' : '') + (p.fx ? ', ' + (p.fx > 0 ? '+' : '') + p.fx + ' other' : '') + '.</p><p>Beyond the border, tanks and aircraft burn fuel from their line\u2019s depot: 1 for each territory entered or sortie flown, 2 if strained. Each depot is refilled every turn up to what its line can lift; a priority line lifts half as much again and the others a quarter less. An empty depot stops them.</p></div>'; }
-    if (G.FOG && S.fho) { const f = S.fho, fields = Object.keys(S.units).filter((n) => S.ctrl[n] === 'A' && G.reconAt(S, n).max), ok = G.reconOK(S);
-      let idn = 0; const v = G.sight(S, D); for (const n in v) if (v[n] === 'contact') idn += G.ground(S.units[n]).length;
-      h += '<div class="item"><h3>Intelligence</h3><p>Foreign Armies East puts the Red Army at about <b>' + Math.max(f.est, idn) + ' pieces</b>' + (f.prev !== null && f.prev !== f.est ? ', revised from ' + f.prev : '') + '. ' + idn + ' identified in contact with your troops.</p>';
-      if (!ok) h += '<p>No reconnaissance flights: the weather has grounded them.</p>';
-      else if (fields.length) { h += '<p>Aircraft flying reconnaissance see ' + G.RECON_R + ' territories deep but support no battle this turn.</p><div class="rows">'; for (const n of fields) { const r = G.reconAt(S, n); h += '<div class="row ln"><span class="nm">' + n + ' <small>' + r.max + ' aircraft</small></span><button type="button" class="st" data-recon="' + n + '" data-d="-1" aria-label="Fewer on reconnaissance from ' + n + '">−</button><b class="q">' + r.n + '</b><button type="button" class="st" data-recon="' + n + '" data-d="1" aria-label="More on reconnaissance from ' + n + '">+</button></div>'; } h += '</div>'; }
-      h += '</div>'; }
-    h += '<div class="prio"><span>Priority</span>' + [['', 'Even'], ['N', 'North'], ['C', 'Centre'], ['S', 'South']].concat(shown.includes('K') ? [['K', 'Caucasus']] : []).map(([k, n]) => '<button type="button" data-prio="' + k + '" class="' + ((S.prio || '') === k ? 'on' : '') + '">' + n + '</button>').join('') + '</div>';
-    h += '<p class="hint">Bars under your counters show the result: <b class="k f">green</b> supplied, <b class="k s">amber</b> strained, <b class="k o">red</b> out of supply. Heavy dashed lines are the army group boundaries, and each territory is tinted and labelled with the line that feeds it: where a piece stands decides which line supplies it. Trains a line cannot use are banked at its railhead, ' + G.STOCK_RATE + ' a turn at most and up to ' + G.STOCK_CAP + ', and spent automatically when the line falls short: a quiet turn builds up the next offensive. A line carries less the deeper its railhead, and a third of all trains are lost in deep winter. A piece short of supply two turns running falls out of supply and cannot attack. Supply only matters beyond the 1941 Soviet border: any piece on Axis home soil is supplied. Romanian, Hungarian and Italian troops count like German ones, on the South line. Finnish troops supply themselves. Tap a territory for detail.</p><button type="button" class="next" id="signoff">Sign off plan and move</button>' + (S.todt && S.todt.last !== S.turn && S.todt.emTurn !== S.turn ? '<button type="button" class="link" id="emerg">Call an emergency meeting with ' + G.minister(S) + '</button>' : '');
-    return h;
-  }
   function sheet() {
     const box = $('sheet');
     const sup = G.supplyInfo(S, D);
-    if (!sel && S.phase === 'logistics' && !G.SIMPLE) { box.innerHTML = report(); return; }
     box.className = more ? 'open' : '';
     const moreBtn = '<button type="button" id="more" aria-expanded="' + more + '">' + (more ? 'Less' : 'More') + '</button>';
     if (!sel) { box.innerHTML = '<div class="bar"><h2>Turn ' + S.turn + '</h2><span class="tip">Tap a territory</span>' + moreBtn + '</div><div class="x"><p>Tap one of your territories, choose units, then tap a highlighted neighbour. Yellow is a move, red is an attack. Bright counters can still move; faded ones are done.</p>' + situation() + '<p class="hint">A bar under a counter means supply trouble: <b class="k s">amber</b> strained (attack −1, no exploitation), <b class="k o">red</b> out of supply. Soviet pieces do not always stand when attacked: some fall back, and the more of a territory’s neighbours you hold, the more of them give up instead. Fortress cities always stand. From December 1941 the Red Army picks a few targets, masses its reserves opposite them for a turn or more, and garrisons its great cities first; the Soviet reply tells you where it is massing when your troops are in contact. From the first winter your German pieces defend at +1 unless cut off, and a Soviet mass can bring only so many pieces to bear on a small defence. Between late November and mid-January your pieces may fall back from an overwhelming attack instead of being destroyed. A rail line carries less the deeper it runs, but each stretch recovers the longer you hold it (worst in its first six weeks, better after four months), and every line carries less in deep winter. Supply follows your pieces as they move: a panzer that outruns it stops and fights weaker at once. When you pick units, a dot on each target shows the supply you would have there. A red ✕ is a rail line cut by partisans; a piece left in a captured territory prevents that. Signs over a name: ' + icHtml('food', FOODC.fresh) + ' food your infantry could live off, with the number of turns it lasts (' + icHtml('food', FOODC.active) + ' amber once they are eating it; no sign means nothing to take) · ' + icHtml('mtn') + ' mountains · ' + icHtml('snow') + ' passes snowed in · ' + icHtml('river') + ' river line · ' + icHtml('marsh') + ' marsh · ' + icHtml('fort') + ' fortress city · ' + icHtml('oil') + ' oilfield · ' + icHtml('part', '#c4281c') + ' track open to partisans because no ground piece stands there (red is a high risk, amber lower); a red ✕ is a cut made this turn. Tap any territory for what each does.</p></div>' + nextBtn() + (cloudOffer ? '<button type="button" class="next alt" id="restore">Restore the saved game of ' + G.dateOf(cloudOffer.turn) + '</button>' : '') + '<button type="button" class="link x" id="newgame">' + (wipe ? 'Tap again to erase this game and restart' : 'Start a new game') + '</button>'; return; }
@@ -294,7 +272,6 @@
     if (e.target.closest('#next')) return nextReady();
     if (e.target.closest('#toreport')) return select(null);
     if (e.target.closest('#emerg')) return startMeeting(true);
-    { const pw = e.target.closest('[data-pow]'); if (pw) { S.todt.pow.policy = pw.dataset.pow; S.todt.done.pow = S.todt.done.pow || pw.dataset.pow; S.alloc = G.defaultAlloc(S, G.linePlan(S, D)); sheet(); return draw(); } }
     { const rc = e.target.closest('[data-recon]'); if (rc) { G.setRecon(S, rc.dataset.recon, +rc.dataset.d); sheet(); return draw(); } }
     { const a = e.target.closest('[data-line]'); if (a) { G.setAlloc(S, D, a.dataset.line, +a.dataset.d); sheet(); return draw(); } const pr = e.target.closest('[data-prio]'); if (pr) { G.setPriority(S, D, pr.dataset.prio); sheet(); return draw(); } if (e.target.closest('#signoff')) { G.signOff(S, D); undo = []; return select(null); } }
     if (e.target.id === 'newgame') { if (!wipe) { wipe = true; return sheet(); } wipe = false; S = G.newGame(D); undo = []; return select(null); }
@@ -367,60 +344,13 @@
     if (b.id === 'bret') { G.endBattle(S, battle, true); draw(); return paintBattle(); }
     if (b.id === 'bnext') { battle = null; $('modal').hidden = true; $('modal').className = ''; if (!Object.keys(S.battles).length && vbHome) { flyTo(vbHome); vbHome = null; } draw(); return advance(); }
   });
-  // ---- the monthly production meeting ----
-  const seg = (name, cur, opts) => '<div class="prio"><span>' + name + '</span>' + opts.map(([v, n]) => '<button type="button" data-m="set" data-k="' + name + '" data-v="' + v + '" class="' + (cur === v ? 'on' : '') + '">' + n + '</button>').join('') + '</div>';
+  // ---- the monthly OKW situation report ----
+  // the monthly OKW situation report: what has arrived, what is coming and when. Nothing is built or bought
   function paintMeeting() {
-    const t = S.todt, em = t.open === 'emergency', who = G.minister(S), d = (turn) => G.dateOf(turn).replace(/ \d{4}$/, '');
-    const sp = G.speer(S);
-    let h = '<div class="lh"><b>' + (sp ? 'Reich Ministry of Armaments and War Production' : 'Reich Ministry of Armaments and Munitions') + '</b><span>Berlin</span></div><div class="stamp">' + (em ? 'Urgent' : 'Secret') + '</div><p class="hint" style="margin:8px 0 0">Minutes · ' + G.dateOf(S.turn) + '</p>';
-    h += '<h2>' + (em ? 'Emergency meeting with ' : 'Meeting with ') + who + '</h2><p class="hint">' + G.dateOf(S.turn) + (em ? '. Every line you change now loses a quarter of its output at the next monthly meeting. No output is added today.' : '. Monthly review of war production. Change nothing and the plan carries on.') + '</p>';
-    if (G.speer(S) && !t.speerNoted) h += '<div class="item"><h3>A new minister</h3><p>Fritz Todt was killed on 8 February when his aircraft crashed on leaving the Führer’s headquarters. Albert Speer has taken his place.</p><p>The rationalisation Todt began is now paying off: infantry costs 3 points, panzers 8, aircraft 6. Industry can rise by 1 every second meeting, but only if new labour is reaching the factories. Speer’s delivery dates are estimates: about one order in four slips a month.</p></div>';
-    if (G.SIMPLE) return paintBrief(h, who, d);
-    if (!em) {
-      h += '<h3>Since we last met</h3><ul class="plain">';
-      h += '<li>' + (t.arrived.length ? 'Delivered: ' + t.arrived.join(', ') + '.' : 'No new units were delivered.') + (t.repaired ? ' ' + t.repaired + ' damaged piece' + (t.repaired > 1 ? 's' : '') + ' repaired.' : '') + '</li>';
-      h += '<li>Losses so far: ' + S.lost.A + ' of your pieces destroyed. Soviet: ' + S.lost.S + ', of which ' + S.lost.surr + ' surrendered.</li>';
-      const p = t.pow; if (p.seen) h += '<li>Prisoners: ' + (p.policy === 'feed' ? p.held + ' piece' + (p.held === 1 ? '' : 's') + ' held (costing ' + G.powTrains(S) + ' train' + (G.powTrains(S) === 1 ? '' : 's') + ' a turn), ' + p.moving.reduce((a, m) => a + m.n, 0) + ' moving west, ' + p.labour + ' at work in German industry (+' + G.labourBonus(S) + ' Industry).' : p.held + ' held in open camps with almost no food. ' + p.dead + ' piece' + (p.dead === 1 ? '' : 's') + ' worth of prisoners have died. Soviet troops now surrender ' + Math.round((S.surr || 0.67) * 100) + '% of the time when cut off, down from 67%.') + '</li>';
-      h += '</ul>';
-    }
-    h += '<h3>In the pipeline</h3>';
-    { const ev = t.orders.map((o) => ({ at: o.arrive, k: o.k })); for (const k of ['pz', 'inf', 'air']) if (t.builds[k] && G.eta(S, k)) ev.push({ at: G.eta(S, k), k });
-      if (ev.length) { // a pipe: orders enter on the left and come out at the front on the right
-        const span = Math.max(8, ...ev.map((e) => e.at - S.turn)), W2 = 330, x = (turn) => W2 - 30 - (W2 - 46) * (turn - S.turn) / span, KC = { pz: '#3f4a52', inf: '#6f7a52', air: '#3f5f86', rep: '#8d8676', rail: '#7a4fa3', depot: '#8a5a2b', fuel: '#b98f1f' }, KN = { pz: 'Pz', inf: 'Inf', air: 'Air', rep: 'Rep', rail: 'Rail', depot: 'Dep', fuel: 'Fuel' }, at = {};
-        let g = '<svg class="tl" viewBox="0 0 ' + W2 + ' 74" role="img" aria-label="Pipeline: weeks until each delivery reaches the front"><line class="ax" x1="12" x2="' + (W2 - 16) + '" y1="52" y2="52"/><path d="M' + (W2 - 16) + ' 47l9 5l-9 5z" fill="#20262b"/>';
-        for (let k = 0; k <= span; k += 2) g += '<line class="tk" x1="' + x(S.turn + k) + '" x2="' + x(S.turn + k) + '" y1="8" y2="56"/><text x="' + x(S.turn + k) + '" y="68" text-anchor="middle">' + (k ? k * 2 + ' wk' : 'Front') + '</text>';
-        for (const e of ev.sort((a, b) => a.at - b.at)) { const n = at[e.at] = (at[e.at] || 0) + 1, cx = x(e.at), cy = 52 - n * 13 + 3; g += '<rect x="' + (cx - 13) + '" y="' + (cy - 6) + '" width="26" height="11" fill="' + (KC[e.k] || '#20262b') + '"/><text class="lbl" x="' + cx + '" y="' + (cy + 2.5) + '" text-anchor="middle" style="fill:#fff">' + (KN[e.k] || e.k) + '</text>'; }
-        h += g + '</svg>'; } }
-    h += '<ul class="plain pipe">';
-    const acts = G.pipeOptions(S), btns = (ref) => acts.filter((a) => a.ref === ref).map((a) => '<button type="button" data-m="pipe" data-ref="' + a.ref + '" data-act="' + a.act + '"' + (a.ok ? '' : ' disabled') + '>' + a.label + (a.cost ? ' (' + a.cost + ' pts)' : '') + '</button>' + (a.note ? '<small> ' + a.note + '</small>' : '')).join('');
-    const orders = t.orders.map((o, i) => [o, i]).sort((a, b) => a[0].arrive - b[0].arrive);
-    for (const [o, i] of orders) {
-      const what = o.k === 'rep' ? 'Repairs: ' + [o.pts ? o.pts + ' point' + (o.pts > 1 ? 's' : '') : '', o.pz ? o.pz + ' panzer step' + (o.pz > 1 ? 's' : '') : ''].filter(Boolean).join(', ') : o.k === 'rail' ? o.n + ' train' + (o.n > 1 ? 's' : '') + ' and capacity, ' + G.LINES[o.line].name + ' line' : o.k === 'depot' ? 'Depots: +' + o.n + ' capacity, ' + G.LINES[o.line].name + ' line' : o.n + ' ' + T[G.PROD[o.k].type].n.toLowerCase() + ' piece' + (o.n > 1 ? 's' : '');
-      h += '<li><b>' + (o.est && !o.slipped ? 'est. ' : '') + d(o.arrive) + '</b> ' + what + (o.rushed ? ' <small>(rushed)</small>' : '') + (o.slipped ? ' <small>(slipped a month)</small>' : '') + '<div class="acts">' + btns('o' + i) + '</div></li>';
-    }
-    for (const k of ['pz', 'inf', 'air']) { const b = t.builds[k]; if (!b) continue; const e = G.eta(S, k), P = G.PROD[k];
-      h += '<li><b>' + (e ? (G.speer(S) ? 'est. ' : '') + d(e) + ' at the earliest' : 'Stalled') + '</b> ' + T[P.type].n + ' piece under construction, ' + Math.min(b.paid, G.costOf(S, k)) + ' of ' + G.costOf(S, k) + ' points paid<div class="acts">' + btns('b' + k) + '</div></li>'; }
-    if (!orders.length && !['pz', 'inf', 'air'].some((k) => t.builds[k])) h += '<li>Nothing is on order.</li>';
-    h += '</ul><h3>' + (em ? 'Standing plan' : 'This month') + '</h3><p class="hint"><b>Industry ' + G.industry(S) + '</b>' + (G.labourBonus(S) || t.growth ? ' (12' + (G.labourBonus(S) ? ' + ' + G.labourBonus(S) + ' prisoner labour' : '') + (t.growth ? ' + ' + t.growth + ' under Speer' : '') + ')' : '') + ' · <b class="' + (G.budgetLeft(S) < 0 ? 'k o' : '') + '">' + (G.budgetLeft(S) < 0 ? 'over by ' + -G.budgetLeft(S) : G.budgetLeft(S) + ' unspent') + '</b> · Manpower ' + t.man + (em ? '' : ' (+' + G.MAN + ' now)') + ' · Fuel income ' + G.fuelIncome(S) + ' a turn</p><div class="rows">';
-    for (const k of G.PLINES) { const P = G.PROD[k], n = t.alloc[k], b = t.builds[k]; let y;
-      if (k === 'rep') y = n ? n + ' point' + (n > 1 ? 's' : '') + ' of repairs on ' + d(S.turn + P.delay) + '. A panzer step costs 2, an infantry step 1 plus manpower' : 'No repairs. Damaged pieces stay damaged';
-      else if (k === 'fuel') y = (G.OIL ? 2 * n : 6 + 2 * n) + ' fuel a turn' + (G.OIL ? ' + Ploesti' : '');
-      else if (k === 'rail') y = n ? '+' + n + ' train' + (n > 1 ? 's' : '') + ' and capacity on the ' + G.LINES[t.focus].name + ' line from ' + d(S.turn + P.delay) : 'No new rolling stock';
-      else { const e = G.eta(S, k); y = 'A piece costs ' + G.costOf(S, k) + (P.man ? ' and ' + P.man + ' manpower' : '') + ', at least ' + (P.delay / 2) + ' months. ' + (b ? 'Current one ' + Math.min(b.paid, G.costOf(S, k)) + '/' + G.costOf(S, k) + (e ? ', due ' + d(e) : ', stalled') : n ? 'A new one starts now' : 'Nothing building'); }
-      h += '<div class="row ln"><span class="nm">' + P.name + (t.penalty[k] ? ' <small class="bad">−25% next month</small>' : '') + '<br><small>' + y + '</small></span><button type="button" class="st" data-m="alloc" data-k="' + k + '" data-d="-1" aria-label="Less to ' + P.name + '">−</button><b class="q">' + n + '</b><button type="button" class="st" data-m="alloc" data-k="' + k + '" data-d="1" aria-label="More to ' + P.name + '">+</button></div>'; }
-    h += '</div>' + seg('New units arrive at', t.dest, [['East Prussia', 'E. Prussia'], ['Warsaw', 'Warsaw'], ['Lublin', 'Lublin']]) + seg('Railway focus', t.focus, [['N', 'North'], ['C', 'Centre'], ['S', 'South']]);
-    if (t.done.pow || t.pow.seen) h += seg('Prisoners', t.pow.policy, [['feed', 'Feed, move west'], ['neglect', 'Leave in camps']]);
-    for (const id in (!em && t.agenda) || {}) { const A = G.AGENDA[id], ch = t.agenda[id];
-      h += '<div class="item"><h3>On the agenda: ' + A.title + '</h3><p>' + A.text + '</p>' + A.opts.map(([v, n, note]) => '<button type="button" data-m="agenda" data-id="' + id + '" data-v="' + v + '" class="opt' + (ch === v ? ' on' : '') + '"><b>' + n + '</b><span>' + note + '</span></button>').join('') + '</div>'; }
-    const open = !em && Object.keys(t.agenda || {}).filter((id) => !t.agenda[id]).length, over = -G.budgetLeft(S);
-    h += '<div class="sig"><i>' + who.split(' ').pop() + '</i>' + who + ', Reich Minister</div>';
-    h += '<div class="btns"><button type="button" class="pri" data-m="close"' + (open || over > 0 ? ' disabled' : '') + '>' + (open ? 'Decide the agenda item' + (open > 1 ? 's' : '') + ' to finish' : over > 0 ? 'Over budget by ' + over + ': trim a line above' : em ? 'End the meeting' : 'Close the meeting') + '</button></div>';
-    const sc = $('card').scrollTop; $('card').className = 'memo'; $('modal').className = ''; $('card').innerHTML = h; $('card').scrollTop = sc; $('modal').hidden = false;
-  }
-  // the reduced meeting: what was delivered, what is coming and when, and the one standing choice
-  function paintBrief(h, who, d) {
-    const t = S.todt, p = t.pow, A = G.AGENDA.pow;
-    h += '<h3>Since we last met</h3><ul class="plain">';
+    const t = S.todt, d = (turn) => G.dateOf(turn).replace(/ \d{4}$/, '');
+    let h = '<div class="lh"><b>Oberkommando der Wehrmacht</b><span>Wolfsschanze</span></div><div class="stamp">Secret</div>';
+    h += '<h2>Situation report</h2><p class="hint">' + G.dateOf(S.turn) + '. You fight with what you are sent: nothing here is yours to order.</p>';
+    h += '<h3>Since the last report</h3><ul class="plain">';
     h += '<li>' + (t.arrived.length ? 'Delivered: ' + t.arrived.join(', ') + '.' : 'No new units were delivered.') + (t.repaired ? ' ' + t.repaired + ' damaged piece' + (t.repaired > 1 ? 's' : '') + ' repaired.' : '') + '</li>';
     h += '<li>Losses so far: ' + S.lost.A + ' of your pieces destroyed. Soviet: ' + S.lost.S + ', of which ' + S.lost.surr + ' surrendered.</li>';
     if (G.FOG && S.fho) h += '<li>Foreign Armies East now puts the Red Army at about ' + S.fho.est + ' pieces' + (S.fho.prev !== null && S.fho.prev !== S.fho.est ? ', revised from ' + S.fho.prev : '') + '.</li>';
@@ -438,20 +368,12 @@
     if (!soon.length) h += '<li>Nothing arrives in the next four months.</li>';
     if (all.length > soon.length) h += '<li><small>' + (all.length - soon.length) + ' more deliveries are scheduled after ' + d(S.turn + 8) + '.</small></li>';
     h += '</ul><p class="hint">Replacements in hand: ' + Math.floor(t.credit.inf || 0) + ' infantry step' + (Math.floor(t.credit.inf || 0) === 1 ? '' : 's') + ', ' + Math.floor(t.credit.tank || 0) + ' panzer. About two men in three lost are replaced, and one tank in ' + (S.turn < 21 ? 'four' : 'two') + '. They go to damaged pieces that are in supply.</p>';
-    h += '<div class="item"><h3>Prisoners of war' + (p.held ? ': ' + p.held + ' piece' + (p.held === 1 ? '' : 's') + ' held' : '') + '</h3><p>' + (p.chosen ? (p.policy === 'feed' ? 'You are feeding them and moving them west: ' + G.powTrains(S) + ' train' + (G.powTrains(S) === 1 ? '' : 's') + ' a turn, ' + p.moving.reduce((a, m) => a + m.n, 0) + ' pieces on the way, ' + p.labour + ' at work (+' + G.labourBonus(S) + ' Industry).' : 'They are held in open camps with almost no food. ' + (p.dead ? p.dead + ' piece' + (p.dead === 1 ? ' has' : 's have') + ' died there.' : '')) + ' You may change the order.' : A.text) + '</p>' + A.opts.map(([v, n, note]) => '<button type="button" data-m="pow" data-v="' + v + '" class="opt' + (p.chosen && p.policy === v ? ' on' : '') + '"><b>' + n + '</b><span>' + note + '</span></button>').join('') + '</div>';
-    h += '<div class="sig"><i>' + who.split(' ').pop() + '</i>' + who + ', Reich Minister</div>';
-    h += '<div class="btns"><button type="button" class="pri" data-m="close"' + (p.chosen ? '' : ' disabled') + '>' + (p.chosen ? 'Noted' : 'Give an order on the prisoners to finish') + '</button></div>';
+    h += '<div class="sig"><i>Keitel</i>Chief of the High Command of the Armed Forces</div>';
+    h += '<div class="btns"><button type="button" class="pri" data-m="close">Noted</button></div>';
     const sc = $('card').scrollTop; $('card').className = 'memo'; $('modal').className = ''; $('card').innerHTML = h; $('card').scrollTop = sc; $('modal').hidden = false;
   }
   function meetingClick(b) {
-    const t = S.todt, m = b.dataset.m;
-    if (m === 'alloc') G.todtAlloc(S, b.dataset.k, +b.dataset.d);
-    if (m === 'pipe') G.pipeAction(S, b.dataset.ref, b.dataset.act);
-    if (m === 'agenda') G.agendaChoose(S, b.dataset.id, b.dataset.v);
-    if (m === 'pow') { t.pow.policy = b.dataset.v; t.pow.chosen = true; t.done.pow = b.dataset.v; }
-    if (m === 'set') { const k = b.dataset.k; if (k === 'New units arrive at') t.dest = b.dataset.v; else if (k === 'Railway focus') t.focus = b.dataset.v; else t.pow.policy = b.dataset.v; }
-    if (m === 'close') { const notes = G.closeMeeting(S, D); $('modal').hidden = true; S.alloc = G.defaultAlloc(S, G.linePlan(S, D)); autoSign(); select(null); if (notes.length) toast(notes.join(' ')); return; }
-    save2(); paintMeeting();
+    if (b.dataset.m === 'close') { G.closeMeeting(S, D); $('modal').hidden = true; S.alloc = G.defaultAlloc(S, G.linePlan(S, D)); autoSign(); select(null); return; }
   }
   // new infantry: leave it at home, or rail it to the front at the cost of that line's supplies this turn
   function afterArrivals() {

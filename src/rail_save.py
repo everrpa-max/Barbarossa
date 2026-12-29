@@ -24,7 +24,6 @@ with sync_playwright() as p:
     # play two turns, then reload with local storage wiped
     for step in range(40):
         if pg.is_visible('[data-m="close"]'):
-            if pg.locator('[data-m="close"]').is_disabled(): pg.click('[data-m="pow"] >> nth=0'); pg.wait_for_timeout(100)
             pg.click('[data-m="close"]')
         elif pg.is_visible('#railok'): pg.click('#railok')
         elif pg.is_visible('#snext'): pg.click('#snext')

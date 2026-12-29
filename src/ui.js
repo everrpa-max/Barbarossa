@@ -2,7 +2,7 @@
 (function () {
   const G = Game, T = G.TYPES;
   const FILL = { G: '#9aa3a6', F: '#bcc8cf', R: '#d2c08c', H: '#b3bf9c', S: '#deb09b', X: '#e9e4d4' };
-  const CC = { G: '#3f4a52', S: '#a3312a', R: '#8a6d1f', F: '#3f5f86', H: '#55702f', I: '#6b5b8a' };
+  const CC = { G: '#3f4a52', S: '#a3312a', R: '#8a6d1f', F: '#3f5f86', H: '#55702f', I: '#6b5b8a', B: '#a35a1f' };
   const WX = { clear: 'Clear', mud: 'Mud', frost: 'Frost', winter: 'Winter' };
   const WXNOTE = { mud: 'Mud season: panzers move 1 and cannot exploit.', winter: 'Deep winter: German attacks are at −1.', frost: 'The ground has frozen: movement is back to normal.', clear: 'The weather has cleared.' };
   const KEY = 'barbarossa.save.v3'; // v3: wider map
@@ -127,8 +127,8 @@
   let vis = null, seen = { turn: 0, m: {} };
   const fogged = (n) => (vis && S.ctrl[n] === 'S' && vis[n] !== 'contact' ? vis[n] || 'none' : null);
   const BAND = ['no troops seen', 'a weak force', 'a moderate force', 'a strong force'];
-  function counter(x, y, type, us, cls, sup) {
-    const t = T[type], g = el('g', { class: 'c ' + (cls || ''), transform: 'translate(' + x + ',' + y + ')' }, gU);
+  function counter(x, y, type, us, cls, sup, parent) {
+    const t = T[type], g = el('g', { class: 'c ' + (cls || ''), transform: 'translate(' + x + ',' + y + ')' }, parent || gU);
     el('rect', { x: -10, y: -6.5, width: 22, height: 16, rx: 2, class: 'csh' }, g);
     el('rect', { x: -11, y: -8, width: 22, height: 16, rx: 2, fill: t.col || CC[t.nat], class: 'cr' }, g);
     glyph(t.k, g);
@@ -184,6 +184,7 @@
     $('phase').textContent = (S.phase === 'logistics' ? (G.SIMPLE ? 'Briefing' : 'Logistics') : S.phase === 'move1' ? 'Move' : S.phase === 'move2' ? 'Exploit' : 'Battles') + ' · Fuel ' + S.fuel;
     $('go').textContent = S.phase === 'logistics' ? (G.SIMPLE ? 'Briefing' : 'Sign off plan') : nb ? 'Fight ' + nb + (nb > 1 ? ' battles' : ' battle') : S.phase === 'move1' ? 'End moves' : 'End turn';
     save();
+    if (theatre === 'af') afChrome();
     $('undo').disabled = !mv || !undo.length;
     $('undo').textContent = undo.length > 1 ? 'Undo (' + undo.length + ')' : 'Undo';
   }
@@ -231,6 +232,7 @@
   }
   const unitLine = (s, us) => groups(us).map(([k, list]) => { const dmg = list.filter((u) => u.steps < T[k].steps).length; return '<span><b>' + list.length + '</b> ' + T[k].n.toLowerCase() + (dmg ? ' <i>(' + dmg + ' damaged)</i>' : '') + (T[k].armor && T[k].side === 'A' ? ' <small>wear ' + Math.max(...list.map((u) => u.wear || 0)) + '/' + G.WEAR_MAX + '</small>' : '') + '</span>'; }).join('');
   function sheet() {
+    if (theatre === 'af') return sheetAf();
     const box = $('sheet');
     const sup = G.supplyInfo(S, D);
     box.className = more ? 'open' : '';
@@ -401,7 +403,7 @@
   let vb = { x: 60, y: 560, w: 520, h: 520 };
   const setVB = () => svg.setAttribute('viewBox', vb.x + ' ' + vb.y + ' ' + vb.w + ' ' + vb.h);
   function toMap(cx, cy) { const r = svg.getBoundingClientRect(), s = Math.max(vb.w / r.width, vb.h / r.height), ox = (r.width - vb.w / s) / 2, oy = (r.height - vb.h / s) / 2; return { x: vb.x + (cx - r.left - ox) * s, y: vb.y + (cy - r.top - oy) * s, s }; }
-  function zoom(k, cx, cy) { const p = toMap(cx, cy), nw = Math.min(Math.max(vb.w * k, 160), D.W * 1.6), kk = nw / vb.w; vb.x = p.x - (p.x - vb.x) * kk; vb.y = p.y - (p.y - vb.y) * kk; vb.w = nw; vb.h *= kk; }
+  function zoom(k, cx, cy) { const p = toMap(cx, cy), nw = Math.min(Math.max(vb.w * k, 160), (theatre === 'af' ? DA : D).W * 1.6), kk = nw / vb.w; vb.x = p.x - (p.x - vb.x) * kk; vb.y = p.y - (p.y - vb.y) * kk; vb.w = nw; vb.h *= kk; }
   const pts = new Map(); let moved = 0, last = null, downT = null;
   svg.addEventListener('pointerdown', (e) => { svg.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (pts.size === 1) { moved = 0; downT = e.target; } last = null; });
   svg.addEventListener('pointermove', (e) => {
@@ -413,11 +415,58 @@
       last = { dist, mid }; moved += 10; }
     setVB();
   });
-  svg.addEventListener('pointerup', (e) => { if (!pts.has(e.pointerId)) return; pts.delete(e.pointerId); last = null; if (pts.size === 0 && moved < 8 && downT && downT.dataset && downT.dataset.n) tap(downT.dataset.n); });
+  svg.addEventListener('pointerup', (e) => { if (!pts.has(e.pointerId)) return; pts.delete(e.pointerId); last = null; if (pts.size === 0 && moved < 8 && downT && downT.dataset && downT.dataset.n) tap(downT.dataset.n); else if (pts.size === 0 && moved < 8 && downT && downT.dataset && downT.dataset.af) tapAf(downT.dataset.af); });
   svg.addEventListener('pointercancel', (e) => { pts.delete(e.pointerId); last = null; });
   svg.addEventListener('wheel', (e) => { e.preventDefault(); zoom(e.deltaY > 0 ? 1.15 : 0.87, e.clientX, e.clientY); setVB(); }, { passive: false });
-  $('fit').addEventListener('click', () => { vb = { x: 0, y: 0, w: D.W, h: D.H }; setVB(); });
+  $('fit').addEventListener('click', () => { const M = theatre === 'af' ? DA : D; vb = { x: 0, y: 0, w: M.W, h: M.H }; setVB(); });
   const r0 = svg.getBoundingClientRect(); if (r0.width) vb.h = vb.w * r0.height / r0.width;
+
+  // ---- North Africa: the second theatre. So far the ground and the starting pieces only; orders come with the next build ----
+  const DA = window.DA, byA = {}; DA.T.forEach((t) => (byA[t.n] = t));
+  const gRU = el('g', {}); [...svg.children].forEach((c) => { if (c !== gRU && c.tagName !== 'defs') gRU.appendChild(c); });
+  const gAF = el('g', { display: 'none' });
+  { const dn = el('pattern', { id: 'dune', width: 16, height: 11, patternUnits: 'userSpaceOnUse' }, defs); el('path', { d: 'M1 8q3.5 -4.5 7 0M9 3.5q2.5 -3.5 6 0', fill: 'none', stroke: '#8c7748', 'stroke-width': 0.8, opacity: 0.5 }, dn);
+    const sl = el('pattern', { id: 'salt', width: 9, height: 9, patternUnits: 'userSpaceOnUse' }, defs); el('path', { d: 'M0 9L9 0', stroke: '#77706a', 'stroke-width': 0.8, opacity: 0.45 }, sl); }
+  el('rect', { x: -400, y: -400, width: DA.W + 800, height: DA.H + 800, fill: '#b9cdd4', 'pointer-events': 'none' }, gAF);
+  el('rect', { x: -400, y: -400, width: DA.W + 800, height: DA.H + 800, fill: 'url(#sea)', 'pointer-events': 'none' }, gAF);
+  { const landA = DA.T.map((t) => t.d).join(''); el('path', { d: landA, class: 'coast' }, gAF); el('path', { d: landA, class: 'coast2' }, gAF); }
+  const gAT = el('g', {}, gAF), gAM = el('g', { 'pointer-events': 'none' }, gAF), gAN = el('g', { 'pointer-events': 'none' }, gAF), gAU = el('g', { 'pointer-events': 'none' }, gAF), pathsA = {};
+  const AFILL = { A: '#c6b78c', Ad: '#d8cba4', B: '#dba58e', Bd: '#e6c0ad', X: '#e9e4d4' };
+  DA.T.forEach((t) => { const p = el('path', { d: t.d, fill: AFILL.X, 'fill-rule': 'evenodd', class: 't' + (t.o === 'X' ? ' x' : '') }, gAT); pathsA[t.n] = p; if (t.o !== 'X') p.dataset.af = t.n;
+    if (t.f.includes('desert')) el('path', { d: t.d, fill: 'url(#dune)' }, gAM); if (t.n === 'Qattara') el('path', { d: t.d, fill: 'url(#salt)' }, gAM); });
+  { const seenE = {}; for (const a in DA.adj) for (const b of DA.adj[a]) { if (seenE[b + '|' + a] || byA[a].o === 'X' || byA[b].o === 'X') continue; seenE[a + '|' + b] = 1;
+      if (byA[a].f.includes('desert') || byA[b].f.includes('desert')) el('path', { d: 'M' + byA[a].xy + 'L' + byA[b].xy, fill: 'none', stroke: '#7a5c2e', 'stroke-width': 1.5, 'stroke-dasharray': '2 4' }, gAM); }
+    const rd = 'M' + DA.road.map((n) => byA[n].xy.join(',')).join('L'); el('path', { d: rd, class: 'rl1', stroke: '#1f2326' }, gAM); el('path', { d: rd, class: 'rl2' }, gAM);
+    for (const p of ['Tripoli', 'Benghazi', 'Tobruk']) { const [x, y] = byA[p].xy, x0 = DA.malta[0] - 30; el('path', { d: 'M' + x0 + ',30Q' + (x0 + x) / 2 + ',' + (y / 2 - 20) + ' ' + x + ',' + (y - 12), fill: 'none', stroke: '#2f5f8a', 'stroke-width': 1.5, 'stroke-dasharray': '9 6', opacity: 0.8 }, gAM); }
+    el('circle', { cx: DA.malta[0], cy: DA.malta[1], r: 8, fill: '#a35a1f', stroke: '#fff', 'stroke-width': 1.5 }, gAM); el('text', { x: DA.malta[0], y: DA.malta[1] - 13, 'text-anchor': 'middle', class: 'lab obj' }, gAN).textContent = 'Malta';
+    el('text', { x: byA.Qattara.xy[0], y: byA.Qattara.xy[1] + 10, 'text-anchor': 'middle', class: 'zl', fill: '#6b655c' }, gAN).textContent = 'Qattara Depression';
+    DA.T.forEach((t) => { if (t.o === 'X') return; const obj = t.f.includes('obj'), ds = t.f.includes('desert');
+      el('text', { x: t.xy[0], y: t.xy[1] - 12, 'text-anchor': 'middle', class: 'lab' + (obj ? ' obj' : '') }, gAN).textContent = (obj ? '★ ' : '') + t.n + (t.f.includes('port') ? ' ⚓' : ''); }); }
+  let theatre = 'ru', selAf = null; const vbSaved = { af: null };
+  function drawAf() {
+    if (!S.af) G.afInit(S, DA);
+    const A = S.af; while (gAU.firstChild) gAU.removeChild(gAU.firstChild);
+    DA.T.forEach((t) => { if (t.o === 'X') return; const c = A.ctrl[t.n], ds = t.f.includes('desert'); pathsA[t.n].setAttribute('fill', AFILL[c + (ds ? 'd' : '')]); pathsA[t.n].classList.toggle('sel', selAf === t.n);
+      const rows = groups(A.units[t.n]); rows.forEach(([k, list], j) => counter(t.xy[0] + (j - (rows.length - 1) / 2) * 24, t.xy[1] + 4, k, list, '', null, gAU)); });
+  }
+  function afChrome() { $('date').textContent = G.dateOf(S.turn); $('objs').textContent = '★ 0/3'; $('phase').textContent = 'North Africa · view only'; $('go').disabled = true; $('undo').disabled = true; }
+  function sheetAf() {
+    const box = $('sheet'); box.className = 'open';
+    if (!selAf) { box.innerHTML = '<h2>North Africa</h2><p class="hint">Tap a territory to see who holds it. The solid line is the coast road, which every piece can use. Dotted tracks lead into the open desert: panzers and motorised pieces only. Blue dashes are the convoy routes from Italy to your three ports, all within reach of Malta.</p>'; return; }
+    const t = byA[selAf], A = S.af, tags = [A.ctrl[selAf] === 'A' ? 'Axis-held' : 'British-held'];
+    tags.push(t.f.includes('desert') ? 'open desert: panzers and motorised pieces only' : 'on the coast road');
+    if (t.f.includes('port')) tags.push('port'); if (t.f.includes('fort')) tags.push('fortress'); if (t.f.includes('obj')) tags.push('objective'); if (selAf === 'El Alamein') tags.push('the Qattara Depression closes the desert to the south: no way round');
+    const us = A.units[selAf], mine = us.filter((u) => T[u.type].side === 'A'), theirs = us.filter((u) => T[u.type].side !== 'A');
+    box.innerHTML = '<h2>' + selAf + '</h2><p class="hint">' + tags.join(' · ') + '</p>' + (mine.length ? '<p class="units">' + unitLine(S, mine) + '</p>' : '') + (theirs.length ? '<p class="units">' + unitLine(S, theirs) + '</p>' : '') + (!us.length ? '<p class="hint">Nobody here.</p>' : '');
+  }
+  function tapAf(n) { selAf = selAf === n ? null : n; drawAf(); sheetAf(); }
+  function setTheatre(k) {
+    if (k === theatre) return; const keep = { x: vb.x, y: vb.y, w: vb.w, h: vb.h }, ar = vb.h / vb.w; vbSaved[theatre] = keep; theatre = k;
+    gRU.setAttribute('display', k === 'ru' ? '' : 'none'); gAF.setAttribute('display', k === 'af' ? '' : 'none'); $('th').textContent = k === 'af' ? '‹ Russia' : 'Africa ›';
+    vb = vbSaved[k] || { x: byA.Tobruk.xy[0] - 250, y: byA.Tobruk.xy[1] - 230 * ar, w: 520, h: 520 * ar }; setVB();
+    if (k === 'af') { drawAf(); afChrome(); sheetAf(); } else { $('go').disabled = false; draw(); sheet(); }
+  }
+  $('th').addEventListener('click', () => { if (battle || !$('modal').hidden) return; setTheatre(theatre === 'af' ? 'ru' : 'af'); });
   setVB(); select(null);
   function boot() {
     if (S.phase === 'combat1' || S.phase === 'combat2' || S.phase === 'soviet') advance(); // resume a saved game mid-turn
@@ -434,5 +483,5 @@
       cloud = ref; if (cloudNext) pushCloud(cloudNext);
     } catch (e) {}
   })();
-  window.__dbg = { tap, state: () => S, pos: (n) => { const r = svg.getBoundingClientRect(), s = Math.max(vb.w / r.width, vb.h / r.height), ox = (r.width - vb.w / s) / 2, oy = (r.height - vb.h / s) / 2; return { x: r.left + ox + (by[n].xy[0] - vb.x) / s, y: r.top + oy + (by[n].xy[1] - 30 - vb.y) / s }; } };
+  window.__dbg = { setTheatre, tapAf, theatre: () => theatre, tap, state: () => S, pos: (n) => { const r = svg.getBoundingClientRect(), s = Math.max(vb.w / r.width, vb.h / r.height), ox = (r.width - vb.w / s) / 2, oy = (r.height - vb.h / s) / 2; return { x: r.left + ox + (by[n].xy[0] - vb.x) / s, y: r.top + oy + (by[n].xy[1] - 30 - vb.y) / s }; } };
 })();

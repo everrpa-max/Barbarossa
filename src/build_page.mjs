@@ -11,6 +11,8 @@ for(const t of m.terr){ if(t.owner==='X') continue; const set=new Set(); for(con
 const zb=[]; for(const a in edges) for(const b of m.adj[a]) if(a<b && edges[b] && zoneOf(a) && zoneOf(b) && zoneOf(a)!==zoneOf(b)) for(const e of edges[a]) if(edges[b].has(e)) zb.push('M'+e.replace('|','L'));
 const b41=[]; for(const a in edges) for(const b of m.adj[a]) if(edges[b]){ const oa=m.terr.find(t=>t.name===a).owner, ob=m.terr.find(t=>t.name===b).owner; if(oa!=='S'&&ob==='S') for(const e of edges[a]) if(edges[b].has(e)) b41.push('M'+e.replace('|','L')); }
 const data={W:m.W,H:m.H,T,adj:m.adj,rivers:m.rivers,zb:zb.join(''),b41:b41.join('')};
+const ma=JSON.parse(fs.readFileSync(here+'map_af.json'));
+const dataAf={W:ma.W,H:ma.H,T:ma.terr.map(t=>({n:t.name,o:t.owner,f:t.flags,xy:t.xy,d:t.mp.map(poly=>poly.map(r=>'M'+r.map(p=>p.join(',')).join('L')+'Z').join('')).join('')})),adj:ma.adj,road:ma.road,malta:ma.malta};
 const html=`<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
@@ -55,7 +57,7 @@ svg{width:100%;height:100%;display:block;touch-action:none;user-select:none;-web
 .cr{stroke:#fff;stroke-width:1}.free .cr{stroke-width:2}.spent{opacity:.42}.atkc .cr{stroke:var(--hi);stroke-width:2.5}.cut .cr{stroke-dasharray:3 2}
 #toast{position:absolute;left:12px;right:12px;bottom:12px;background:var(--ink);color:#fff;font-size:14px;padding:10px 12px;border-radius:8px;text-align:center}
 </style>
-<div id="wrap"><svg id="map" role="img" aria-label="Game map"></svg><div id="toast" hidden></div></div>
+<div id="wrap"><button id="th" type="button" aria-label="Switch theatre">Africa ›</button><svg id="map" role="img" aria-label="Game map"></svg><div id="toast" hidden></div></div>
 <style>
 #sheet{background:#fff;border-top:2px solid var(--ink);padding:10px 16px 14px;min-height:118px;max-height:52%;overflow:auto}
 #sheet h2,#card h2{font-size:17px;margin:0 0 2px} #sheet p,#card p{margin:0 0 8px;font-size:13px;color:#555}
@@ -100,6 +102,7 @@ ${fs.readFileSync(here+'skin.css','utf8')}
 </div>
 <script>
 window.D=${JSON.stringify(data)};
+window.DA=${JSON.stringify(dataAf)};
 </script>
 <script>
 ${fs.readFileSync(here+'game.js','utf8')}

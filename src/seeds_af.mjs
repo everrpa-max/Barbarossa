@@ -16,10 +16,10 @@ Sidi Barrani|31.6|26.0|E|coast
 Mersa Matruh|31.35|27.35|E|coast
 El Alamein|30.9|28.85|E|coast
 Alexandria|31.1|29.95|E|coast,port,obj,src
-Cairo|30.0|31.2|E|coast,obj
-Suez|30.2|32.5|E|coast,obj
-Msus|31.3|21.3|I|desert
-Mechili|31.85|22.35|I|desert
+Cairo|30.65|31.15|E|coast,obj
+Suez|30.0|32.55|E|coast,obj
+Msus|31.15|21.25|I|desert
+Mechili|31.95|21.95|I|desert
 Bir Hakeim|31.5|23.4|I|desert
 Bir el Gubi|31.35|24.25|I|desert
 Maddalena|30.85|25.0|E|desert

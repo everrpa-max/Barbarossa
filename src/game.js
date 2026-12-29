@@ -15,8 +15,15 @@
     G_sec: { n: 'Security', a: 0, d: 1, m: 1, steps: 1, side: 'A', nat: 'G', k: 'sec', sec: 1, col: '#6f7a5c' }, // rear-area troops: they hold the railways, they do not fight the Red Army
     H_inf: { n: 'Hungarian infantry', a: 1, d: 2, m: 1, steps: 1, side: 'A', nat: 'H', k: 'i' },
     I_inf: { n: 'Italian infantry', a: 1, d: 2, m: 1, steps: 1, side: 'A', nat: 'I', k: 'i' },
+    // North Africa: a piece is one division. Anything on wheels or tracks (mot) can leave the coast road; marching infantry cannot
+    G_mot: { n: 'Motorised infantry', a: 2, d: 3, m: 2, steps: 2, side: 'A', nat: 'G', k: 'i', mot: 1 },
+    I_arm: { n: 'Italian armour', a: 2, d: 2, m: 2, steps: 1, side: 'A', nat: 'I', k: 'a', armor: 1 },
+    I_mot: { n: 'Italian motorised', a: 1, d: 2, m: 2, steps: 1, side: 'A', nat: 'I', k: 'i', mot: 1 },
+    B_arm: { n: 'British armour', a: 3, d: 3, m: 2, steps: 2, side: 'B', nat: 'B', k: 'a', armor: 1 },
+    B_inf: { n: 'British infantry', a: 2, d: 3, m: 2, steps: 2, side: 'B', nat: 'B', k: 'i', mot: 1 },
+    B_air: { n: 'Desert Air Force', a: 3, d: 0, m: 2, steps: 1, side: 'B', nat: 'B', k: 'air', air: 1 },
   };
-  const ORDER = ['G_pz', 'G_inf', 'G_res', 'G_sec', 'G_air', 'F_inf', 'R_inf', 'I_inf', 'H_mob', 'H_inf', 'S_hvy', 'S_mech', 'S_fe', 'S_rifle'];
+  const ORDER = ['G_pz', 'G_inf', 'G_res', 'G_sec', 'G_air', 'F_inf', 'R_inf', 'G_mot', 'I_arm', 'I_mot', 'I_inf', 'H_mob', 'H_inf', 'B_arm', 'B_inf', 'B_air', 'S_hvy', 'S_mech', 'S_fe', 'S_rifle'];
   const SETUP_MAP = { i: 'G_inf', a: 'G_pz', r: 'R_inf', f: 'F_inf', h: 'H_mob', air: 'G_air', sec: 'G_sec' };
   const LATE = ['Iasi', 'Galati', 'Bucharest', 'Hungary', 'Helsinki', 'Finnish Karelia', 'Kajaani']; // fronts that open on turn 2
   const FIN_OK = ['Helsinki', 'Finnish Karelia', 'Kajaani', 'Vyborg', 'Petrozavodsk', 'Medvezhyegorsk'];
@@ -93,6 +100,20 @@
     }
     initTodt(s); initFog(s);
     return s;
+  }
+  // ---- North Africa: the second theatre. So far only the ground and who stands on it on 22 June 1941 ----
+  // After the failed British relief attempt of 15-17 June: 15th Panzer on the frontier, 5th Light and Ariete south of Tobruk, Italian infantry round the fortress,
+  // 9th Australian inside it; 7th Armoured (worn down) and 4th Indian back at Sidi Barrani
+  const AF_SETUP = {
+    Tripoli: [['I_inf', 1]], Benghazi: [['I_inf', 1]], Derna: [['G_air', 1]], Gazala: [['I_inf', 2]],
+    'Bir el Gubi': [['G_pz', 1], ['I_arm', 1]], Sollum: [['G_pz', 1], ['I_mot', 1], ['I_inf', 1]],
+    Tobruk: [['B_inf', 2]], 'Sidi Barrani': [['B_arm', 1, 1], ['B_inf', 1]], 'Mersa Matruh': [['B_inf', 1], ['B_air', 1]], Alexandria: [['B_inf', 1]], Cairo: [['B_inf', 1]],
+  };
+  function afInit(s, DA) {
+    const a = { units: {}, ctrl: {} };
+    for (const t of DA.T) { if (t.o === 'X') continue; a.ctrl[t.n] = t.o === 'I' ? 'A' : 'B'; a.units[t.n] = [];
+      for (const [type, n, steps] of AF_SETUP[t.n] || []) for (let i = 0; i < n; i++) { const u = mkUnit(s, type); if (steps) u.steps = steps; a.units[t.n].push(u); } }
+    s.af = a; return a;
   }
   function mkUnit(s, type, frozen) {
     const T = TYPES[type];
@@ -946,6 +967,6 @@
     t.pow.seen = s.lost.surr; if (t.pow.seen > 0) s.surr = Math.max(0.35, (s.surr || SURRENDER) - 0.03);
     schedTurn(s, D, report);
   }
-  const api = { mkUnit, SEA_FORT, encircled, BRK, shockChance, giveUpShare, setScript: (x) => { SCRIPT = x; }, weather, frontDist, upcoming, SCHED_ON, census, railDests, railMove, railCost, canRail, RAIL_PZ, CUT_TRAINS, cutsOn, RAIL_COST, railheads, freshInf, detrain, SIMPLE, forageTurns, passShut, OIL, DEPOT_CAP, WELLS, depotOf, fuelAt, fuelParts, fuelPlan, sovDry, wellsLocal, WELL_HOME, FOG, sight, intel, reconAt, setRecon, reconOK, RECON_R, sovTotal, TYPES, ORDER, FIN_OK, newGame, nbrs, sideOf, ground, enemyUnits, val, blocked, movable, move, snapshot, restore, airInRange, startBattle, rollRound, endBattle, nextPhase, supplied, pockets, sovietPhase, newTurn, dateOf, objectives, victory, partisanChance, weather, frontDist, supplyInfo, migrate, forecast, lootState, lootLeft, linePlan, defaultAlloc, supplyStatus, setAlloc, setPriority, signOff, LINES, ZONE, HOME, STOCK_CAP, STOCK_RATE, poolNow, fuelIncome, meetingDue, openMeeting, closeMeeting, fuelCost, FUEL_IN, WEAR_MAX, setRng: (f) => (rng = f) };
+  const api = { afInit, AF_SETUP, mkUnit, SEA_FORT, encircled, BRK, shockChance, giveUpShare, setScript: (x) => { SCRIPT = x; }, weather, frontDist, upcoming, SCHED_ON, census, railDests, railMove, railCost, canRail, RAIL_PZ, CUT_TRAINS, cutsOn, RAIL_COST, railheads, freshInf, detrain, SIMPLE, forageTurns, passShut, OIL, DEPOT_CAP, WELLS, depotOf, fuelAt, fuelParts, fuelPlan, sovDry, wellsLocal, WELL_HOME, FOG, sight, intel, reconAt, setRecon, reconOK, RECON_R, sovTotal, TYPES, ORDER, FIN_OK, newGame, nbrs, sideOf, ground, enemyUnits, val, blocked, movable, move, snapshot, restore, airInRange, startBattle, rollRound, endBattle, nextPhase, supplied, pockets, sovietPhase, newTurn, dateOf, objectives, victory, partisanChance, weather, frontDist, supplyInfo, migrate, forecast, lootState, lootLeft, linePlan, defaultAlloc, supplyStatus, setAlloc, setPriority, signOff, LINES, ZONE, HOME, STOCK_CAP, STOCK_RATE, poolNow, fuelIncome, meetingDue, openMeeting, closeMeeting, fuelCost, FUEL_IN, WEAR_MAX, setRng: (f) => (rng = f) };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Game = api;
 })(typeof window !== 'undefined' ? window : globalThis);

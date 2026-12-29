@@ -715,7 +715,7 @@ window.D={"W":1300,"H":1372,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[2
       else if (us.length) log.push({ k: 'info', text: us.length + ' pieces hold out at ' + n + '.' });
     }
     if (!log.length) log.push({ k: 'info', text: 'No Soviet forces are cut off.' });
-    sovietMilitia(s, D, log); sovietReinforce(s, D, log); sovietReserve(s, D, log); sovietAttacks(s, D, log); sovietRedeploy(s, D, log);
+    sovietMilitia(s, D, log); sovietReinforce(s, D, log); sovietReserve(s, D, log); sovietGarrison(s, D, log); sovietConcentrate(s, D, log); sovietAttacks(s, D, log); sovietRedeploy(s, D, log);
     partisans(s, D, log);
     const v3 = ['Moscow', 'Leningrad', 'Rostov'].every((n) => s.ctrl[n] === 'A'); s.vicHold = v3 ? (s.vicHold || 0) + 1 : 0;
     delete s._adj;
@@ -741,6 +741,7 @@ window.D={"W":1300,"H":1372,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[2
     cand = cand.filter((n) => nbrs(D, n).some((x) => s.ctrl[x] === 'S') && !fortFull(s, n)); // nothing new reaches a city you have ringed
     if (!cand.length) return;
     const fortNeed = (n) => (info(D)[n].f.includes('fort') && fd[n] <= 3 ? Math.max(0, (SMALL_FORT.includes(n) ? FORT_CAP : FORT_KEEP + 4) - s.units[n].length) : 0);
+    const stageD = stavkaOn(s) ? (s.opsPlan || []).filter((o) => s.ctrl[o.F] === 'S').map((o) => bfs(D, o.F, (x) => s.ctrl[x] === 'S')) : [];
     const placed = {};
     for (const type of arr) {
       let best = SCRIPT && SCRIPT.place ? SCRIPT.place(s, cand.filter((n) => !fortFull(s, n)), type) : null, bs = -Infinity;
@@ -748,6 +749,7 @@ window.D={"W":1300,"H":1372,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[2
         if (fortFull(s, n)) continue;
         let sc = (fd[n] === 2 ? 1.5 : fd[n] === 3 ? 0.7 : 0) - 0.5 * s.units[n].length + (fortNeed(n) ? 6 + 0.5 * s.units[n].length : 0);
         for (const [w, d] of objs) sc += w / (1 + (d[n] === undefined ? 9 : d[n]));
+        for (const d of stageD) if (d[n] !== undefined) sc += 3 / (1 + d[n]);
         if (sc > bs) { bs = sc; best = n; }
       }
       const u = mkUnit(s, type); u.acted = true; if (!best) { (s.reserve = s.reserve || []).push(u); continue; } s.units[best].push(u); placed[best] = (placed[best] || 0) + 1;
@@ -797,7 +799,87 @@ window.D={"W":1300,"H":1372,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[2
       const n = had === 0 ? 2 : 1; for (let i = 0; i < n; i++) { const u = mkUnit(s, 'S_rifle'); u.acted = true; s.units[t.n].push(u); } s.militia[t.n] = had + n;
       log.push({ k: 'sov', text: t.n + ' raises ' + n + ' piece' + (n > 1 ? 's' : '') + ' of workers\u2019 militia.', fog: true }); }
   }
+  // ---- Stavka: from the first winter the Red Army chooses its battles, masses for them, and looks after the cities that matter ----
+  const STAVKA = tn('STAVKA', 12), OPS = tn('OPS', 3), STAGE_CAP = tn('STAGE_CAP', 10), ATT_TOL = tn('ATT_TOL', 2.5), TAKE_MIN = tn('TAKE_MIN', 0.35), S_RAIL = tn('S_RAIL', 3), FORT_WANT = tn('FORT_WANT', 8);
+  const stavkaOn = (s) => !!STAVKA && !SCRIPT && s.turn >= STAVKA;
+  const sovCnt = (s, n) => s.units[n].filter((u) => sideOf(u) === 'S').length;
+  const isFort = (D, n) => info(D)[n].f.includes('fort');
+  const prizeWant = (D, n) => (isFort(D, n) ? (SMALL_FORT.includes(n) ? FORT_CAP : FORT_WANT) : 4);
+  const cutCount = (s, D, T) => { const a0 = supplyInfo(s, D); s.ctrl[T] = 'S'; const a1 = supplyInfo(s, D); s.ctrl[T] = 'A'; let n = 0; for (const x in s.units) if (x !== T && s.ctrl[x] === 'A' && a0.dist[x] !== undefined && a1.dist[x] === undefined) n += ground(s.units[x]).length; return n; };
+  const lostObjDist = (s, D) => Object.keys(OBJ_W).filter((o) => s.ctrl[o] === 'A').map((o) => [OBJ_W[o], bfs(D, o)]);
+  // what an Axis-held territory is worth: a lost city itself, the ground round a threatened city (most of all a ringed fortress), the road back to a lost city
+  function worth(s, D, T, lost) {
+    let v = 0.5 + (isObj(D, T) ? 3 * (OBJ_W[T] || 1) : 0), road = 0;
+    for (const x of nbrs(D, T)) { if (s.ctrl[x] !== 'S' || !(isFort(D, x) || isObj(D, x))) continue; const e = encircled(s, D, x); v += (OBJ_W[x] || 1) * (isFort(D, x) ? 1 + 3 * e : 0.5 * e); }
+    for (const [w, d] of lost) if (d[T] !== undefined && d[T] > 0) road = Math.max(road, 1.5 * w / (1 + d[T]));
+    return v + road;
+  }
+  // what an attack should cost and gain: German steps hit, Soviet pieces lost, and the chance the ground is taken
+  function assault(s, D, T, force) {
+    const defs = ground(s.units[T]), nD = defs.length; if (!nD) return { hit: 0, own: 0, take: 1 };
+    const f = info(D)[T].f, six = (v) => Math.min(6, Math.max(0, v)) / 6;
+    const fire = force.map(([u]) => val(s, u, 'a')).sort((a, b) => b - a).slice(0, S_FRONT ? Math.max(2, S_FRONT * nD) : force.length);
+    const hit = S_ROUNDS * fire.reduce((a, v) => a + six(v), 0);
+    const own = Math.min(force.length, S_ROUNDS * defs.reduce((a, u) => a + six(val(s, u, 'd') + (f.includes('mtn') ? 1 : 0)), 0) + (f.includes('river') ? nD / 6 : 0));
+    const pull = G_PRE && s.turn >= G_PRE_FROM && s.turn <= G_PRE_TO && force.length >= G_PRE_ODDS * nD ? G_PRE : 0;
+    return { hit, own, take: Math.min(1, hit / (defs.reduce((a, u) => a + u.steps, 0) * (1 - pull) + 0.01)) };
+  }
+  // the cities that matter are garrisoned first, from whatever stands next to them
+  function sovietGarrison(s, D, log) {
+    if (!stavkaOn(s)) return;
+    const sup = supplied(s, D, 'S'), fd = frontDist(s, D);
+    const prizes = D.T.filter((t) => s.ctrl[t.n] === 'S' && sup.has(t.n) && fd[t.n] === 1 && (t.f.includes('fort') || isObj(D, t.n))).sort((a, b) => (OBJ_W[b.n] || 1) - (OBJ_W[a.n] || 1));
+    for (const t of prizes) {
+      let need = prizeWant(D, t.n) - sovCnt(s, t.n), got = 0; if (need <= 0) continue;
+      const ds = nbrs(D, t.n).filter((m) => s.ctrl[m] === 'S' && sup.has(m) && !passShut(s, m, t.n)).sort((a, b) => sovCnt(s, b) - sovCnt(s, a));
+      for (const m of ds) {
+        const keep = isFort(D, m) || isObj(D, m) ? prizeWant(D, m) : fd[m] === 1 ? 1 : 0; let give = Math.min(need, sovCnt(s, m) - keep);
+        const us = s.units[m].filter((u) => sideOf(u) === 'S' && !u.acted && !u.oos).sort((a, b) => val(s, a, 'a') - val(s, b, 'a')); // the infantry goes in; the armour stays outside for the counterstroke
+        for (const u of us) { if (give <= 0) break; s.units[m].splice(s.units[m].indexOf(u), 1); s.units[t.n].push(u); u.acted = true; give--; need--; got++; }
+      }
+      if (got) log.push({ k: 'sov', text: got + ' Soviet piece' + (got > 1 ? 's move' : ' moves') + ' into ' + t.n + ' to hold it.' });
+    }
+  }
+  // the reserves are massed opposite a few chosen targets instead of sitting where they formed
+  function sovietConcentrate(s, D, log) {
+    s.ops = [];
+    if (!stavkaOn(s)) return;
+    const sup = supplied(s, D, 'S'), fd = frontDist(s, D), mud = weather(s.turn) === 'mud', lost = lostObjDist(s, D), cands = [];
+    for (const T in s.ctrl) {
+      if (s.ctrl[T] !== 'A' || info(D)[T].o !== 'S') continue;
+      const stages = nbrs(D, T).filter((n) => s.ctrl[n] === 'S' && sup.has(n) && !passShut(s, n, T)); if (!stages.length) continue;
+      const defs = ground(s.units[T]), w = worth(s, D, T, lost) + (defs.length ? Math.min(4, cutCount(s, D, T)) : 0);
+      const window = G_PRE && s.turn + 1 >= G_PRE_FROM && s.turn + 1 <= G_PRE_TO, req = window ? G_PRE_ODDS * defs.length : 2 * defs.reduce((a, u) => a + u.steps, 0); // pieces a promising attack needs
+      cands.push({ T, w, stages, req, sc: w / (3 + req) });
+    }
+    // an operation once begun is kept up for a season unless something half as good again turns up
+    const old = (s.opsPlan || []).filter((o) => s.turn - o.since < 6), was = (T) => old.find((o) => o.T === T);
+    for (const c of cands) if (was(c.T)) c.sc *= 1.5;
+    cands.sort((a, b) => b.sc - a.sc);
+    const perZone = {}, ops = [], staged = new Set();
+    for (const c of cands) { if (ops.length >= OPS) break; const z = ZONE[c.T] || '-'; if ((perZone[z] || 0) >= 2) continue;
+      const prev = was(c.T), ok = c.stages.filter((n) => !staged.has(n) && !SMALL_FORT.includes(n));
+      // mass in the fortress itself when the target lies under its walls; otherwise where the most already stand
+      const F = prev && ok.includes(prev.F) ? prev.F : ok.sort((a, b) => (isFort(D, b) ? 1 : 0) - (isFort(D, a) ? 1 : 0) || sovCnt(s, b) - sovCnt(s, a))[0]; if (!F) continue;
+      perZone[z] = (perZone[z] || 0) + 1; staged.add(F); ops.push({ T: c.T, F, w: c.w, req: c.req, since: prev ? prev.since : s.turn }); }
+    s.ops = ops.map((o) => o.T); s.opsPlan = ops.map((o) => ({ T: o.T, F: o.F, since: o.since }));
+    for (const o of ops) {
+      let need = Math.min(16, Math.max(STAGE_CAP, o.req + 2)) + (isFort(D, o.F) ? FORT_WANT : 0) - sovCnt(s, o.F), got = 0; if (need <= 0) continue;
+      const dF = bfs(D, o.F, (x) => s.ctrl[x] === 'S'), donors = [];
+      for (const M in s.ctrl) {
+        if (s.ctrl[M] !== 'S' || !sup.has(M) || M === o.F || staged.has(M) || dF[M] === undefined) continue;
+        const prize = isFort(D, M) || isObj(D, M), keep = prize ? prizeWant(D, M) : fd[M] === 1 ? 2 : 0;
+        let spare = sovCnt(s, M) - keep; if (fd[M] >= 2 && !prize) spare = Math.ceil(spare * 0.75); // something is always left to plug the line
+        const us = s.units[M].filter((u) => sideOf(u) === 'S' && !u.acted && !u.oos).sort((a, b) => val(s, b, 'a') - val(s, a, 'a'));
+        for (const u of us.slice(0, Math.max(0, spare))) { const reach = mud ? 1 : fd[M] >= 2 ? Math.max(S_RAIL, TYPES[u.type].m) : TYPES[u.type].m; if (dF[M] <= reach) donors.push([dF[M], -val(s, u, 'a'), u, M]); }
+      }
+      donors.sort((a, b) => a[1] - b[1] || a[0] - b[0]); // the tanks and the Siberians first
+      for (const [d, v, u, M] of donors) { if (need <= 0) break; s.units[M].splice(s.units[M].indexOf(u), 1); s.units[o.F].push(u); u.acted = true; need--; got++; }
+      if (got) log.push({ k: 'sov', text: 'The Red Army is massing at ' + o.F + ' opposite ' + o.T + ': ' + got + ' more piece' + (got > 1 ? 's arrive' : ' arrives') + '.', fog: !ground(s.units[o.T]).length }); // seen only where your troops are in contact
+    }
+  }
   function sovietAttacks(s, D, log) {
+    const stv = stavkaOn(s), lost = stv ? lostObjDist(s, D) : null, firstWinter = s.turn >= 12 && s.turn <= 20;
     const w = weather(s.turn), winter = w === 'winter', thr = s.turn <= 3 || winter ? 1.0 : 1.6;
     const plan = (T, sup, allout) => {
       const force = [];
@@ -806,7 +888,8 @@ window.D={"W":1300,"H":1372,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[2
         const us = s.units[n].filter((u) => !u.acted && !u.oos && u.steps > 0 && !(S_TIRED && u.tired && u.tired >= s.turn - S_TIRED)), rifles = us.filter((u) => !TYPES[u.type].armor), mech = us.filter((u) => TYPES[u.type].armor);
         let keep = winter || allout ? 1 : Math.max(1, Math.ceil(rifles.length / 2)); if (isObj(D, n)) keep = Math.max(keep, 3); if (info(D)[n].f.includes('fort')) keep = Math.max(keep, FORT_KEEP);
         let send = mech.concat(rifles.slice(0, Math.max(0, rifles.length - keep)));
-        if (FORT_HOLD && info(D)[n].f.includes('fort')) send = winter ? us.slice().sort((a, b) => val(s, b, 'a') - val(s, a, 'a')).slice(0, Math.max(0, s.units[n].length - (FORT_KEEP + 3))) : []; // a fortress garrison stays put; only the winter offensive draws on its surplus
+        if (FORT_HOLD && info(D)[n].f.includes('fort') && stv) send = allout ? us.slice().sort((a, b) => val(s, b, 'a') - val(s, a, 'a')).slice(0, Math.max(0, s.units[n].length - ((s.siege || {})[n] ? FORT_KEEP : prizeWant(D, n)))) : []; // a garrison sallies only for an operation, and hardest when it is ringed
+        else if (FORT_HOLD && info(D)[n].f.includes('fort')) send = winter ? us.slice().sort((a, b) => val(s, b, 'a') - val(s, a, 'a')).slice(0, Math.max(0, s.units[n].length - (FORT_KEEP + 3))) : []; // a fortress garrison stays put; only the winter offensive draws on its surplus
         if (send.length && send.length === s.units[n].length) send.shift(); // never empty the territory
         for (const u of send) force.push([u, n]);
       }
@@ -822,7 +905,6 @@ window.D={"W":1300,"H":1372,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[2
       for (const n in s.ctrl) if (s.ctrl[n] === 'A' && n !== T && a0.has(n) && !a1.has(n) && ground(s.units[n]).length) return 'cut your supply line';
       return null;
     };
-    const cutCount = (T) => { const a0 = supplyInfo(s, D); s.ctrl[T] = 'S'; const a1 = supplyInfo(s, D); s.ctrl[T] = 'A'; let n = 0; for (const x in s.units) if (x !== T && s.ctrl[x] === 'A' && a0.dist[x] !== undefined && a1.dist[x] === undefined) n += ground(s.units[x]).length; return n; };
     const orders = SCRIPT && SCRIPT.attacks ? SCRIPT.attacks(s) : null, tried = new Set();
     for (let guard = 0; guard < 40; guard++) {
       const sup = supplied(s, D, 'S'); let best = null;
@@ -831,9 +913,18 @@ window.D={"W":1300,"H":1372,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[2
         if (orders && (!orders.has(T) || tried.has(T))) continue;
         let p = plan(T, sup, orders && winter); if (!p.force.length) continue;
         if (orders) { p.why = 'carry out its orders'; p.score = p.empty ? 100 : p.attP >= 1 ? 1 + p.attP / Math.max(0.5, p.defP) : 0; if (p.score > 0 && (!best || p.score > best.score)) best = p; continue; }
+        if (stv) { // weigh what the ground is worth against what the attack will cost
+          const w0 = worth(s, D, T, lost); if (w0 >= 2) p = plan(T, sup, true); if (!p.force.length) continue;
+          if (p.empty) { p.why = whyTake(T) || (w0 >= 2 ? 'press its offensive' : null); p.score = p.why ? 100 + w0 : 0; }
+          else { const e = assault(s, D, T, p.force), cut = e.take >= 0.2 || w0 >= 2 ? cutCount(s, D, T) : 0, w = w0 + Math.min(4, cut), tol = Math.min(ATT_TOL, 1.5 + (firstWinter ? 0.5 : 0) + w / 8), nD = ground(s.units[T]).length;
+            // strike when the ground can be taken, or when the exchange is bearable and there is weight enough behind it
+            const go = p.force.length >= 2 && (e.take >= TAKE_MIN || (p.force.length >= 2 * nD && e.hit >= 1 && e.own <= tol * e.hit));
+            if (cut >= 2) p.cut = cut; p.score = go ? w + 4 * e.take + e.hit / Math.max(1, e.own) : 0; }
+          if (p.score > 0 && (!best || p.score > best.score)) best = p; continue;
+        }
         if (p.empty) p.why = whyTake(T);
         p.score = p.empty ? (p.why ? 100 : 0) : p.attP >= 2 && p.attP >= thr * p.defP ? p.attP / p.defP : 0;
-        if (FLANK && !p.empty && s.turn >= 2) { const cut = cutCount(T); if (cut >= 2) { const q = plan(T, sup, true); if (q.attP >= 2 && q.attP >= 1.0 * q.defP) { p = q; p.cut = cut; p.score = q.attP / q.defP + cut; } } } // a spearhead's supply corridor is worth an all-out attack
+        if (FLANK && !p.empty && s.turn >= 2) { const cut = cutCount(s, D, T); if (cut >= 2) { const q = plan(T, sup, true); if (q.attP >= 2 && q.attP >= 1.0 * q.defP) { p = q; p.cut = cut; p.score = q.attP / q.defP + cut; } } } // a spearhead's supply corridor is worth an all-out attack
         if (p.score > 0 && (!best || p.score > best.score)) best = p;
       }
       if (!best) break;
@@ -1175,7 +1266,7 @@ window.D={"W":1300,"H":1372,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[2
     if (fixed) { report.arrivals.push(fixed + ' damaged piece' + (fixed > 1 ? 's' : '') + ' repaired'); t.repaired += fixed; }
     t.fx = t.fx.filter((f) => f.until >= s.turn);
   }
-  const api = { SEA_FORT, encircled, BRK, shockChance, giveUpShare, setScript: (x) => { SCRIPT = x; }, weather, frontDist, upcoming, SCHED_ON, census, railDests, railMove, railCost, canRail, RAIL_PZ, CUT_TRAINS, cutsOn, RAIL_COST, railheads, freshInf, detrain, SIMPLE, forageTurns, passShut, OIL, DEPOT_CAP, WELLS, depotOf, fuelAt, fuelParts, fuelPlan, sovDry, wellsLocal, WELL_HOME, FOG, sight, intel, reconAt, setRecon, reconOK, RECON_R, sovTotal, TYPES, ORDER, FIN_OK, newGame, nbrs, sideOf, ground, enemyUnits, val, blocked, movable, move, snapshot, restore, airInRange, startBattle, rollRound, endBattle, nextPhase, supplied, pockets, sovietPhase, newTurn, dateOf, objectives, victory, partisanChance, weather, frontDist, supplyInfo, migrate, forecast, lootState, lootLeft, linePlan, defaultAlloc, supplyStatus, setAlloc, setPriority, signOff, LINES, ZONE, HOME, STOCK_CAP, STOCK_RATE, PROD, PLINES, HIST, AGENDA, minister, speer, costOf, industry, labourBonus, budgetLeft, poolNow, fuelIncome, meetingDue, eta, openMeeting, todtAlloc, pipeOptions, pipeAction, agendaChoose, closeMeeting, powTrains, MAN, fuelCost, FUEL_IN, WEAR_MAX, setRng: (f) => (rng = f) };
+  const api = { mkUnit, SEA_FORT, encircled, BRK, shockChance, giveUpShare, setScript: (x) => { SCRIPT = x; }, weather, frontDist, upcoming, SCHED_ON, census, railDests, railMove, railCost, canRail, RAIL_PZ, CUT_TRAINS, cutsOn, RAIL_COST, railheads, freshInf, detrain, SIMPLE, forageTurns, passShut, OIL, DEPOT_CAP, WELLS, depotOf, fuelAt, fuelParts, fuelPlan, sovDry, wellsLocal, WELL_HOME, FOG, sight, intel, reconAt, setRecon, reconOK, RECON_R, sovTotal, TYPES, ORDER, FIN_OK, newGame, nbrs, sideOf, ground, enemyUnits, val, blocked, movable, move, snapshot, restore, airInRange, startBattle, rollRound, endBattle, nextPhase, supplied, pockets, sovietPhase, newTurn, dateOf, objectives, victory, partisanChance, weather, frontDist, supplyInfo, migrate, forecast, lootState, lootLeft, linePlan, defaultAlloc, supplyStatus, setAlloc, setPriority, signOff, LINES, ZONE, HOME, STOCK_CAP, STOCK_RATE, PROD, PLINES, HIST, AGENDA, minister, speer, costOf, industry, labourBonus, budgetLeft, poolNow, fuelIncome, meetingDue, eta, openMeeting, todtAlloc, pipeOptions, pipeAction, agendaChoose, closeMeeting, powTrains, MAN, fuelCost, FUEL_IN, WEAR_MAX, setRng: (f) => (rng = f) };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Game = api;
 })(typeof window !== 'undefined' ? window : globalThis);
 
@@ -1440,7 +1531,7 @@ window.D={"W":1300,"H":1372,"T":[{"n":"East Prussia","o":"G","f":["src"],"xy":[2
     if (!sel && S.phase === 'logistics' && !G.SIMPLE) { box.innerHTML = report(); return; }
     box.className = more ? 'open' : '';
     const moreBtn = '<button type="button" id="more" aria-expanded="' + more + '">' + (more ? 'Less' : 'More') + '</button>';
-    if (!sel) { box.innerHTML = '<div class="bar"><h2>Turn ' + S.turn + '</h2><span class="tip">Tap a territory</span>' + moreBtn + '</div><div class="x"><p>Tap one of your territories, choose units, then tap a highlighted neighbour. Yellow is a move, red is an attack. Bright counters can still move; faded ones are done.</p>' + situation() + '<p class="hint">A bar under a counter means supply trouble: <b class="k s">amber</b> strained (attack −1, no exploitation), <b class="k o">red</b> out of supply. Soviet pieces do not always stand when attacked: some fall back, and the more of a territory’s neighbours you hold, the more of them give up instead. Fortress cities always stand. From the first winter your German pieces defend at +1 unless cut off, and a Soviet mass can bring only so many pieces to bear on a small defence. Between late November and mid-January your pieces may fall back from an overwhelming attack instead of being destroyed. A rail line carries less the deeper it runs, but each stretch recovers the longer you hold it (worst in its first six weeks, better after four months), and every line carries less in deep winter. Supply follows your pieces as they move: a panzer that outruns it stops and fights weaker at once. When you pick units, a dot on each target shows the supply you would have there. A red ✕ is a rail line cut by partisans; a piece left in a captured territory prevents that. Signs over a name: ' + icHtml('food', FOODC.fresh) + ' food your infantry could live off, with the number of turns it lasts (' + icHtml('food', FOODC.active) + ' amber once they are eating it; no sign means nothing to take) · ' + icHtml('mtn') + ' mountains · ' + icHtml('snow') + ' passes snowed in · ' + icHtml('river') + ' river line · ' + icHtml('marsh') + ' marsh · ' + icHtml('fort') + ' fortress city · ' + icHtml('oil') + ' oilfield · ' + icHtml('part', '#c4281c') + ' track open to partisans because no ground piece stands there (red is a high risk, amber lower); a red ✕ is a cut made this turn. Tap any territory for what each does.</p></div>' + nextBtn() + (cloudOffer ? '<button type="button" class="next alt" id="restore">Restore the saved game of ' + G.dateOf(cloudOffer.turn) + '</button>' : '') + '<button type="button" class="link x" id="newgame">' + (wipe ? 'Tap again to erase this game and restart' : 'Start a new game') + '</button>'; return; }
+    if (!sel) { box.innerHTML = '<div class="bar"><h2>Turn ' + S.turn + '</h2><span class="tip">Tap a territory</span>' + moreBtn + '</div><div class="x"><p>Tap one of your territories, choose units, then tap a highlighted neighbour. Yellow is a move, red is an attack. Bright counters can still move; faded ones are done.</p>' + situation() + '<p class="hint">A bar under a counter means supply trouble: <b class="k s">amber</b> strained (attack −1, no exploitation), <b class="k o">red</b> out of supply. Soviet pieces do not always stand when attacked: some fall back, and the more of a territory’s neighbours you hold, the more of them give up instead. Fortress cities always stand. From December 1941 the Red Army picks a few targets, masses its reserves opposite them for a turn or more, and garrisons its great cities first; the Soviet reply tells you where it is massing when your troops are in contact. From the first winter your German pieces defend at +1 unless cut off, and a Soviet mass can bring only so many pieces to bear on a small defence. Between late November and mid-January your pieces may fall back from an overwhelming attack instead of being destroyed. A rail line carries less the deeper it runs, but each stretch recovers the longer you hold it (worst in its first six weeks, better after four months), and every line carries less in deep winter. Supply follows your pieces as they move: a panzer that outruns it stops and fights weaker at once. When you pick units, a dot on each target shows the supply you would have there. A red ✕ is a rail line cut by partisans; a piece left in a captured territory prevents that. Signs over a name: ' + icHtml('food', FOODC.fresh) + ' food your infantry could live off, with the number of turns it lasts (' + icHtml('food', FOODC.active) + ' amber once they are eating it; no sign means nothing to take) · ' + icHtml('mtn') + ' mountains · ' + icHtml('snow') + ' passes snowed in · ' + icHtml('river') + ' river line · ' + icHtml('marsh') + ' marsh · ' + icHtml('fort') + ' fortress city · ' + icHtml('oil') + ' oilfield · ' + icHtml('part', '#c4281c') + ' track open to partisans because no ground piece stands there (red is a high risk, amber lower); a red ✕ is a cut made this turn. Tap any territory for what each does.</p></div>' + nextBtn() + (cloudOffer ? '<button type="button" class="next alt" id="restore">Restore the saved game of ' + G.dateOf(cloudOffer.turn) + '</button>' : '') + '<button type="button" class="link x" id="newgame">' + (wipe ? 'Tap again to erase this game and restart' : 'Start a new game') + '</button>'; return; }
     wipe = false;
     const fgS = fogged(sel);
     const t = by[sel], us = fgS ? [] : S.units[sel], mv = S.phase === 'move1' || S.phase === 'move2', own = S.ctrl[sel] === 'A', sup0 = G.supplyInfo(S, D);

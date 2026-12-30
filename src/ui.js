@@ -468,7 +468,7 @@
       pathsA[t.n].setAttribute('fill', AFILL[c + (ds ? 'd' : '')]);
       pathsA[t.n].setAttribute('class', 't' + (t.n === selAf ? ' sel' : '') + (dest[t.n] ? (dest[t.n] === 'attack' ? ' atk' : ' nb') : '') + (us.some((x) => x.oos) ? ' oos' : ''));
       const rows = groups(us), can = afMv() && c === 'A' ? G.afMovable(S, DA, t.n).map((x) => x.id) : [];
-      rows.forEach(([k, list], j) => counter(t.xy[0] + (j - (rows.length - 1) / 2) * 24, t.xy[1] + 4, k, list, T[k].side === 'A' && afMv() && !list.some((x) => can.includes(x.id)) ? 'spent' : '', list.some((x) => x.oos) ? 'out' : null, gAU));
+      rows.forEach(([k, list], j) => counter(t.xy[0] + (j - (rows.length - 1) / 2) * 24, t.xy[1] + 4, k, list, T[k].side === 'A' && afMv() && !list.some((x) => can.includes(x.id)) ? 'spent' : '', list.some((x) => x.oos) ? 'out' : list.some((x) => x.far) ? 'strained' : null, gAU));
       const at = groups(A.battles[t.n] || []); at.forEach(([k, list], j) => counter(t.xy[0] + (j - (at.length - 1) / 2) * 24, t.xy[1] + 23, k, list, 'atkc', null, gAU)); });
   }
   const AFP = { move1: 'Move', combat1: 'Battles', move2: 'Exploit', combat2: 'Battles', done: 'Done for this fortnight' };
@@ -479,9 +479,9 @@
   function sheetAf() {
     const box = $('sheet'), A = ensureAf(); box.className = 'open';
     if (!selAf) { const c = G.afConvoy(S, DA), mv = A.phase === 'move1', pc = G.afHerkChance(S), pct = (x) => Math.round(x * 100) + '%';
-      let h = '<h2>Mediterranean</h2><p class="hint"><b>Supply ' + Math.floor(A.sup) + '</b>: 1 per ground piece sent to attack. ' + (A.malta < 0 ? '<b>Malta has fallen:</b> convoys sail unmolested.' : '<b>Malta is ' + G.MALTA_WORD[A.malta] + '</b>, sinking about ' + pct(c.sink) + ' of each convoy.') + '</p>';
+      let h = '<h2>Mediterranean</h2><p class="hint"><b>Supply ' + Math.floor(A.sup) + '</b>: 1 per ground piece sent to attack. Reach is ' + G.RANGE + ' road steps from a port you hold (a desert track counts 3). ' + (A.malta < 0 ? '<b>Malta has fallen:</b> convoys sail unmolested.' : '<b>Malta is ' + G.MALTA_WORD[G.afMalta(S)] + '</b>, sinking about ' + pct(c.sink) + ' of each convoy.') + '</p>';
       h += '<div class="rows"><div class="row" style="grid-template-columns:1fr repeat(' + G.afPorts(S).length + ',auto)"><span class="nm">Next convoy to <small>' + (c.held ? c.sent + ' sent, about ' + c.front + ' reach the front' : 'port lost') + '</small></span>' + G.afPorts(S).map((p) => '<button type="button" class="st' + (p === A.port ? ' on' : '') + '" data-port="' + p + '" style="width:auto;min-width:0;flex:none;padding:0 9px;font-size:13px">' + p + '</button>').join('') + '</div>';
-      if (A.malta >= 0) h += '<div class="row"><span class="nm">Aircraft in Sicily <small>each lowers Malta a level per turn</small></span><button type="button" class="st" data-sic="-1" aria-label="Back to Africa"' + (mv ? '' : ' disabled') + '>−</button><b class="q">' + A.sicily.length + '</b><button type="button" class="st" data-sic="1" aria-label="To Sicily"' + (mv ? '' : ' disabled') + '>+</button></div>';
+      if (A.malta >= 0) h += '<div class="row"><span class="nm">Aircraft in Sicily <small>each lowers Malta a level per turn; it recovers slowly</small></span><button type="button" class="st" data-sic="-1" aria-label="Back to Africa"' + (mv ? '' : ' disabled') + '>−</button><b class="q">' + A.sicily.length + '</b><button type="button" class="st" data-sic="1" aria-label="To Sicily"' + (mv ? '' : ' disabled') + '>+</button></div>';
       h += '</div>';
       if (A.malta >= 0 && !A.herk) h += '<div class="btns"><button type="button" id="herk"' + (pc && mv ? '' : ' disabled') + '>Invade Malta' + (pc ? ' · ' + pct(pc) + ' chance' : '') + '</button></div><p class="hint">One throw. Failure costs an air piece and the airborne division due in autumn 1942.' + (pc ? '' : ' Needs aircraft in Sicily.') + '</p>';
       else if (A.herk === 'lost') h += '<p class="hint">The landing on Malta failed. It will not be tried again.</p>';
@@ -489,7 +489,7 @@
     const t = byA[selAf], own = A.ctrl[selAf] === 'A', tags = [own ? 'Axis-held' : 'British-held'];
     tags.push(t.f.includes('desert') ? 'open desert: armour +1, no marching infantry' : 'on the coast road');
     if (t.f.includes('port')) tags.push('port: a supply source for whoever holds it'); if (t.f.includes('fort')) tags.push('fortress: defenders +1, armour −2 attacking it, one assault round a fortnight' + (t.f.includes('port') && !own ? ', garrison fed by sea' : '')); if (t.f.includes('obj')) tags.push('objective'); if (selAf === 'El Alamein') tags.push('the Qattara Depression closes the desert to the south: no way round');
-    if (own && !G.afSupplied(A, DA, 'A').has(selAf)) tags.push('<b class="k o">cut off</b>');
+    if (own && !G.afSupplied(A, DA, 'A').has(selAf)) tags.push('<b class="k o">cut off</b>'); else if (own && !G.afReach(A, DA, 'A').has(selAf)) tags.push('<b>beyond supply reach: pieces here cannot attack and defend at −1</b>');
     const us = A.units[selAf], mine = us.filter((x) => T[x.type].side === 'A'), theirs = us.filter((x) => T[x.type].side !== 'A'), can = own && afMv() ? groups(G.afMovable(S, DA, selAf)) : [];
     const line = (list) => groups(list).map(([k, l]) => { const dmg = l.filter((x) => x.steps < T[k].steps).length; return '<span><b>' + l.length + '</b> ' + T[k].n.toLowerCase() + (dmg ? ' <i>(' + dmg + ' damaged)</i>' : '') + '</span>'; }).join('');
     let h = '<h2>' + selAf + '</h2><p class="hint">' + tags.join(' · ') + '</p>';

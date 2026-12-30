@@ -457,7 +457,7 @@
     el('text', { x: byA.Qattara.xy[0], y: byA.Qattara.xy[1] + 10, 'text-anchor': 'middle', class: 'zl', fill: '#6b655c' }, gAN).textContent = 'Qattara Depression';
     DA.T.forEach((t) => { if (t.o === 'X') return; const obj = t.f.includes('obj'), ds = t.f.includes('desert');
       el('text', { x: t.xy[0], y: t.xy[1] - 12, 'text-anchor': 'middle', class: 'lab' + (obj ? ' obj' : '') }, gAN).textContent = (obj ? '★ ' : '') + t.n + (t.f.includes('port') ? ' ⚓' : ''); }); }
-  function ensureAf() { if (!S.af || !S.af.phase) G.afInit(S, DA); return S.af; }
+  function ensureAf() { if (!S.af || !S.af.phase) G.afInit(S, DA); return G.afNorm(S); }
   const afMv = () => S.af.phase === 'move1' || S.af.phase === 'move2';
   const pickedAf = () => { const out = []; for (const [k, list] of groups(G.afMovable(S, DA, selAf))) list.slice(0, pickAf[k] || 0).forEach((x) => out.push(x.id)); return out; };
   function destAf() { const out = {}; if (!selAf || !afMv() || S.af.ctrl[selAf] !== 'A') return out; const ids = pickedAf(), us = S.af.units[selAf].filter((x) => ids.includes(x.id));
@@ -473,15 +473,22 @@
   }
   const AFP = { move1: 'Move', combat1: 'Battles', move2: 'Exploit', combat2: 'Battles', done: 'Done for this fortnight' };
   function afChrome() { const A = ensureAf(), nb = Object.keys(A.battles).length;
-    $('date').textContent = G.dateOf(S.turn); $('objs').textContent = '★ ' + G.afObjectives(S) + '/3'; $('phase').textContent = 'Africa · ' + AFP[A.phase];
+    $('date').textContent = G.dateOf(S.turn); $('objs').textContent = '★ ' + G.afObjectives(S) + '/3'; $('phase').textContent = 'Africa · ' + AFP[A.phase] + ' · Sup ' + Math.floor(A.sup);
     $('go').textContent = A.phase === 'done' ? 'Done' : nb ? 'Fight ' + nb + (nb > 1 ? ' battles' : ' battle') : A.phase === 'move1' ? 'End moves' : 'End turn'; $('go').disabled = A.phase === 'done'; $('undo').disabled = !undo.length; }
   function refreshAf() { drawAf(); afChrome(); sheetAf(); save(); }
   function sheetAf() {
     const box = $('sheet'), A = ensureAf(); box.className = 'open';
-    if (!selAf) { box.innerHTML = '<h2>North Africa</h2><p class="hint">' + (A.phase === 'done' ? 'Your moves here are finished for this fortnight. Switch back to Russia; the British reply when both fronts are done.' : 'Tap one of your territories, choose pieces, then tap a highlighted neighbour. The solid line is the coast road. Dotted tracks cross the open desert: panzers, armour and motorised pieces only, and armour fights at +1 there. A piece that cannot trace through your ground to a port you hold is cut off and will give up within a month.') + '</p>'; return; }
+    if (!selAf) { const c = G.afConvoy(S, DA), mv = A.phase === 'move1', pc = G.afHerkChance(S), pct = (x) => Math.round(x * 100) + '%';
+      let h = '<h2>Mediterranean</h2><p class="hint"><b>Supply ' + Math.floor(A.sup) + '</b>: 1 per ground piece sent to attack. ' + (A.malta < 0 ? '<b>Malta has fallen:</b> convoys sail unmolested.' : '<b>Malta is ' + G.MALTA_WORD[A.malta] + '</b>, sinking about ' + pct(c.sink) + ' of each convoy.') + '</p>';
+      h += '<div class="rows"><div class="row" style="grid-template-columns:1fr repeat(' + G.afPorts(S).length + ',auto)"><span class="nm">Next convoy to <small>' + (c.held ? c.sent + ' sent, about ' + c.front + ' reach the front' : 'port lost') + '</small></span>' + G.afPorts(S).map((p) => '<button type="button" class="st' + (p === A.port ? ' on' : '') + '" data-port="' + p + '" style="width:auto;min-width:0;flex:none;padding:0 9px;font-size:13px">' + p + '</button>').join('') + '</div>';
+      if (A.malta >= 0) h += '<div class="row"><span class="nm">Aircraft in Sicily <small>each lowers Malta a level per turn</small></span><button type="button" class="st" data-sic="-1" aria-label="Back to Africa"' + (mv ? '' : ' disabled') + '>−</button><b class="q">' + A.sicily.length + '</b><button type="button" class="st" data-sic="1" aria-label="To Sicily"' + (mv ? '' : ' disabled') + '>+</button></div>';
+      h += '</div>';
+      if (A.malta >= 0 && !A.herk) h += '<div class="btns"><button type="button" id="herk"' + (pc && mv ? '' : ' disabled') + '>Invade Malta' + (pc ? ' · ' + pct(pc) + ' chance' : '') + '</button></div><p class="hint">One throw. Failure costs an air piece and the airborne division due in autumn 1942.' + (pc ? '' : ' Needs aircraft in Sicily.') + '</p>';
+      else if (A.herk === 'lost') h += '<p class="hint">The landing on Malta failed. It will not be tried again.</p>';
+      box.innerHTML = h; return; }
     const t = byA[selAf], own = A.ctrl[selAf] === 'A', tags = [own ? 'Axis-held' : 'British-held'];
     tags.push(t.f.includes('desert') ? 'open desert: armour +1, no marching infantry' : 'on the coast road');
-    if (t.f.includes('port')) tags.push('port: a supply source for whoever holds it'); if (t.f.includes('fort')) tags.push('fortress: defenders +1, never give ground'); if (t.f.includes('obj')) tags.push('objective'); if (selAf === 'El Alamein') tags.push('the Qattara Depression closes the desert to the south: no way round');
+    if (t.f.includes('port')) tags.push('port: a supply source for whoever holds it'); if (t.f.includes('fort')) tags.push('fortress: defenders +1, armour −2 attacking it, one assault round a fortnight' + (t.f.includes('port') && !own ? ', garrison fed by sea' : '')); if (t.f.includes('obj')) tags.push('objective'); if (selAf === 'El Alamein') tags.push('the Qattara Depression closes the desert to the south: no way round');
     if (own && !G.afSupplied(A, DA, 'A').has(selAf)) tags.push('<b class="k o">cut off</b>');
     const us = A.units[selAf], mine = us.filter((x) => T[x.type].side === 'A'), theirs = us.filter((x) => T[x.type].side !== 'A'), can = own && afMv() ? groups(G.afMovable(S, DA, selAf)) : [];
     const line = (list) => groups(list).map(([k, l]) => { const dmg = l.filter((x) => x.steps < T[k].steps).length; return '<span><b>' + l.length + '</b> ' + T[k].n.toLowerCase() + (dmg ? ' <i>(' + dmg + ' damaged)</i>' : '') + '</span>'; }).join('');
@@ -491,7 +498,11 @@
     if (A.battles[selAf]) h += '<p class="hint"><b>Attacking with:</b> ' + line(A.battles[selAf]).replace(/<\/?span>/g, ' ') + '</p>';
     box.innerHTML = h;
   }
-  function sheetAfClick(e) { const b = e.target.closest('.st'); if (!b || !selAf) return; const k = b.dataset.k, max = G.afMovable(S, DA, selAf).filter((x) => x.type === k).length; pickAf[k] = Math.min(max, Math.max(0, (pickAf[k] || 0) + +b.dataset.d)); drawAf(); sheetAf(); }
+  function sheetAfClick(e) { const hk = e.target.closest('#herk'), b = e.target.closest('.st');
+    if (hk) { undo = []; const r = G.afHerkules(S); toast(r === 'won' ? 'Malta has fallen. The convoys sail unmolested.' : 'The landing is thrown back into the sea.'); return refreshAf(); }
+    if (b && b.dataset.port) { G.afSetPort(S, b.dataset.port); return refreshAf(); }
+    if (b && b.dataset.sic) { const snap = G.snapshot(S), err = G.afSicily(S, DA, +b.dataset.sic); if (err) toast(err); else undo.push({ txt: snap, selAf: null }); return refreshAf(); }
+    if (!b || !selAf) return; const k = b.dataset.k, max = G.afMovable(S, DA, selAf).filter((x) => x.type === k).length; pickAf[k] = Math.min(max, Math.max(0, (pickAf[k] || 0) + +b.dataset.d)); drawAf(); sheetAf(); }
   function selectAf(n) { selAf = n; pickAf = {}; if (n && afMv() && S.af.ctrl[n] === 'A') for (const [k, list] of groups(G.afMovable(S, DA, n))) pickAf[k] = T[k].air ? 0 : list.length; refreshAf(); }
   function tapAf(n) { ensureAf();
     if (selAf && n !== selAf && afMv()) { const dest = destAf(); if (dest[n]) { undo.push({ txt: G.snapshot(S), selAf }); G.afMove(S, DA, selAf, n, pickedAf()); return selectAf(dest[n] === 'move' && G.afMovable(S, DA, n).length ? n : selAf); } }
@@ -506,8 +517,8 @@
   function paintBattleAf() { const b = battleAf;
     let h = '<h2>Battle of ' + b.target + '</h2><div class="vs"><div><b>You attack</b><br>' + sideAf(b.att.concat(b.air), 'a', b) + '</div><div><b>British defend</b><br>' + sideAf(b.def, 'd', b) + '</div></div>';
     if (!b.round && b.avail.length) h += '<div class="row air"><span class="nm">Luftwaffe support <small>' + b.avail.length + ' in range</small></span><button type="button" class="st" data-a="-1" aria-label="Less air support">−</button><b class="q">' + b.air.length + '</b><button type="button" class="st" data-a="1" aria-label="More air support">+</button></div>';
-    h += '<div class="rounds">' + (b.html || '<p class="hint">Numbers in brackets are what each piece needs to roll, or lower, to hit.' + (b.desert ? ' Open desert: armour on both sides is at +1.' : '') + (b.fort ? ' A fortress: +1 for the defenders, and they will not give ground.' : ' British armour and lorried infantry may slip away if a round goes against them.') + '</p>') + '</div>';
-    if (b.over) h += '<p class="res ' + b.result + '">' + (b.result === 'won' ? 'Victory. ' + b.target + ' is yours.' : b.result === 'retreat' ? 'You broke off the attack.' : 'The attack failed.') + '</p><div class="btns"><button type="button" id="bnext" class="pri">Continue</button></div>';
+    h += '<div class="rounds">' + (b.html || '<p class="hint">Numbers in brackets are what each piece needs to roll, or lower, to hit.' + (b.desert ? ' Open desert: armour on both sides is at +1.' : '') + (b.fort ? ' A fortress: defenders +1, your armour −2 among the mines and ditches, and one round is all you get this fortnight.' : ' British armour and lorried infantry may slip away if a round goes against them.') + '</p>') + '</div>';
+    if (b.over) h += '<p class="res ' + b.result + '">' + (b.result === 'won' ? 'Victory. ' + b.target + ' is yours.' : b.spent ? 'The assault is spent. The fortress holds.' : b.result === 'retreat' ? 'You broke off the attack.' : 'The attack failed.') + '</p><div class="btns"><button type="button" id="bnext" class="pri">Continue</button></div>';
     else h += '<div class="btns"><button type="button" id="broll" class="pri">Roll round ' + (b.round + 1) + '</button><button type="button" id="ball">Finish battle</button><button type="button" id="bret">' + (b.round ? 'Retreat' : 'Call off') + '</button></div>';
     $('card').innerHTML = h; const rr = $('card').querySelector('.rounds'); rr.scrollTop = rr.scrollHeight; }
   function roundAf() { const b = battleAf, r = G.afRound(S, b);

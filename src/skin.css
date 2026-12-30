@@ -34,7 +34,7 @@ header button{font-family:var(--disp);font-size:15px;font-weight:600;letter-spac
 #sheet{background:#f6f2e6;border-top:3px double #20262b}
 #sheet h2,#card h2{font-family:var(--disp);font-size:22px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;line-height:1.1}
 #sheet p,#card p{color:#4c463c}
-.st{background:#ebe6d6;border-color:#a79f8c;border-radius:4px;font-family:var(--disp);font-weight:600}
+.st.on{background:#22262b !important;color:#fff}.st{background:#ebe6d6;border-color:#a79f8c;border-radius:4px;font-family:var(--disp);font-weight:600}
 .q{font-family:var(--disp);font-size:18px;font-weight:600}
 .next{font-family:var(--disp);font-size:16px;letter-spacing:.06em;text-transform:uppercase;border-radius:4px;background:#20262b}
 .prio button{font-family:var(--disp);font-size:14px;letter-spacing:.04em;text-transform:uppercase;border-radius:4px;background:#ebe6d6}

@@ -117,11 +117,32 @@
     A: { 6: [['G_mot', 1]], 7: [['I_mot', 1]], 18: [['I_arm', 1]], 30: [['G_mot', 1]], 31: [['I_inf', 1]] },
     B: { 4: [['B_inf', 1]], 8: [['B_arm', 1]], 10: [['B_inf', 1]], 16: [['B_inf', 1]], 20: [['B_arm', 1]], 23: [['B_inf', 1]], 27: [['B_inf', 1]], 29: [['B_arm', 1]], 31: [['B_inf', 1]], 33: [['B_arm', 1]], 34: [['B_inf', 1]] },
   };
+  const FORT_ARM = tn('FORT_ARM', 2), FORT_ROUNDS = tn('FORT_ROUNDS', 1);
+  // Convoys and Malta. Each fortnight one convoy sails for the port you name. Malta sinks a share of it, the lorries burn a share for every road step from port to front,
+  // and what is left is the stock your attacks draw on: one point per ground piece sent into a battle. Aircraft based in Sicily keep Malta down; left alone it recovers.
+  const PORT_CAP = { Tripoli: tn('CAP_TRIPOLI', 6), Benghazi: tn('CAP_BENGHAZI', 4), Tobruk: tn('CAP_TOBRUK', 3) }, HAUL = tn('HAUL', 0.06), HAUL_MIN = tn('HAUL_MIN', 0.2);
+  const MALTA_SINK = [0.05, 0.2, 0.4, 0.62], MALTA_WORD = ['neutralised', 'subdued', 'dangerous', 'dominant'], MALTA0 = tn('MALTA0', 2), SUP0 = tn('SUP0', 4), SUP_MAX = tn('SUP_MAX', 12);
+  const HERK_BASE = tn('HERK_BASE', 0.35), HERK_AIR = tn('HERK_AIR', 0.15), HERK_LVL = tn('HERK_LVL', 0.15);
+  function afNorm(s) { const a = s.af; if (a && a.sup === undefined) { a.sup = SUP0; a.malta = MALTA0; a.sicily = []; a.port = 'Tripoli'; a.herk = null; } return a; }
+  function afFrontDist(a, DA, port) { // road steps from the port to your farthest supplied ground piece
+    const d = bfs(DA, port, (x) => a.ctrl[x] === 'A'); let far = 0; for (const n in a.units) if (a.ctrl[n] === 'A' && d[n] !== undefined && afGround(a, n, 'A').length) far = Math.max(far, d[n]); return far; }
+  function afConvoy(s, DA, port) { const a = afNorm(s), p = port || a.port, held = a.ctrl[p] === 'A', sent = held ? PORT_CAP[p] : 0, sink = a.malta < 0 ? 0 : MALTA_SINK[a.malta], steps = held ? afFrontDist(a, DA, p) : 0, keep = Math.max(HAUL_MIN, 1 - HAUL * steps);
+    return { port: p, held, sent, sink, landed: sent * (1 - sink), steps, keep, front: Math.round(sent * (1 - sink) * keep * 10) / 10 }; }
+  const afPorts = (s) => Object.keys(PORT_CAP).filter((p) => s.af.ctrl[p] === 'A');
+  function afSetPort(s, p) { if (s.af.ctrl[p] === 'A' && PORT_CAP[p]) s.af.port = p; }
+  function afSicily(s, DA, dir) { const a = afNorm(s); if (a.phase !== 'move1') return 'Aircraft rebase before the fighting starts';
+    if (dir > 0) { for (const n in a.units) { if (a.ctrl[n] !== 'A') continue; const u = a.units[n].find((x) => TYPES[x.type].air && TYPES[x.type].side === 'A' && x.mp > 0 && !x.used); if (u) { a.units[n].splice(a.units[n].indexOf(u), 1); u.mp = 0; a.sicily.push(u); return null; } } return 'No aircraft in Africa free to go'; }
+    const u = a.sicily.find((x) => x.mp > 0); if (!u) return a.sicily.length ? 'They only just arrived' : 'No aircraft in Sicily';
+    const to = ['Benghazi', 'Tripoli'].find((p) => a.ctrl[p] === 'A'); if (!to) return 'No port to fly to'; a.sicily.splice(a.sicily.indexOf(u), 1); u.mp = 0; a.units[to].push(u); return null; }
+  // Operation Herkules: one throw. Needs aircraft in Sicily. Win and Malta is out of the war; lose and the airborne force and an air piece are gone
+  const afHerkChance = (s) => { const a = afNorm(s); return a.herk || !a.sicily.length ? 0 : Math.min(0.85, Math.max(0.05, HERK_BASE + HERK_AIR * (a.sicily.length - 1) + HERK_LVL * (2 - a.malta))); };
+  function afHerkules(s) { const a = afNorm(s), p = afHerkChance(s); if (!p || a.phase !== 'move1') return null;
+    if (rng() < p) { a.herk = 'won'; a.malta = -1; return 'won'; } a.herk = 'lost'; a.sicily.pop(); a.lost.A += 1; return 'lost'; }
   const mobile = (u) => { const T = TYPES[u.type]; return !!(T.armor || T.mot || T.air); };
   const afGround = (a, n, side) => a.units[n].filter((u) => u.steps > 0 && !TYPES[u.type].air && TYPES[u.type].side === side);
   const afFlags = (DA, n) => info(DA)[n].f;
   function afInit(s, DA) {
-    const a = { units: {}, ctrl: {}, battles: {}, phase: 'move1', lost: { A: 0, B: 0, surrA: 0, surrB: 0 } };
+    const a = { units: {}, ctrl: {}, battles: {}, phase: 'move1', lost: { A: 0, B: 0, surrA: 0, surrB: 0 }, sup: SUP0, malta: MALTA0, sicily: [], port: 'Tripoli', herk: null };
     for (const t of DA.T) { if (t.o === 'X') continue; a.ctrl[t.n] = t.o === 'I' ? 'A' : 'B'; a.units[t.n] = [];
       for (const [type, n, steps] of AF_SETUP[t.n] || []) for (let i = 0; i < n; i++) { const u = mkUnit(s, type); if (steps) u.steps = steps; a.units[t.n].push(u); } }
     s.af = a; return a;
@@ -133,7 +154,8 @@
     return ok;
   }
   // what a piece needs to roll: armour is at its best in the open desert, a fortress helps whoever holds it
-  function afVal(u, mode, b) { const T = TYPES[u.type]; if (T.air) return T.a; let v = T[mode]; if (u.steps < T.steps) v -= 1; if (u.oos) v -= 1; if (b && b.desert && T.armor) v += 1; if (b && b.fort && mode === 'd') v += 1; return Math.max(0, v); }
+  function afVal(u, mode, b) { const T = TYPES[u.type]; if (T.air) return T.a; let v = T[mode]; if (u.steps < T.steps) v -= 1; if (u.oos) v -= 1; if (b && b.desert && T.armor) v += 1; if (b && b.fort && mode === 'd') v += 1; if (b && b.fort && mode === 'a' && T.armor) v -= FORT_ARM; // minefields and the anti-tank ditch
+    return Math.max(0, v); }
   function afBlocked(s, DA, u, from, to) {
     const a = s.af, T = TYPES[u.type];
     if (!nbrs(DA, from).includes(to)) return 'Not adjacent';
@@ -141,6 +163,7 @@
     if (a.phase === 'move2' && !u.exploit) return 'Only armour and motorised pieces that won a battle can exploit';
     if (u.mp <= 0) return 'No movement left';
     if (afFlags(DA, to).includes('desert') && !mobile(u)) return 'Marching infantry cannot leave the coast road';
+    if (!T.air && a.ctrl[to] !== 'A' && afGround(a, to, 'B').length && afNorm(s).sup < 1) return 'No fuel or ammunition for another attack';
     if (T.air && a.ctrl[to] !== 'A') return 'Air units only rebase to friendly territory';
     if (!T.air && u.oos && a.ctrl[to] !== 'A' && afGround(a, to, 'B').length) return 'Cut off: cannot attack';
     return null;
@@ -152,7 +175,7 @@
       if (!ids.includes(u.id) || afBlocked(s, DA, u, from, to)) continue;
       a.units[from].splice(a.units[from].indexOf(u), 1);
       if (a.ctrl[to] === 'A') { u.mp -= 1; a.units[to].push(u); }
-      else if (afGround(a, to, 'B').length) { u.mp = 0; u.from = from; (a.battles[to] = a.battles[to] || []).push(u); }
+      else if (afGround(a, to, 'B').length) { u.mp = 0; u.from = from; a.sup -= 1; (a.battles[to] = a.battles[to] || []).push(u); }
       else { u.mp -= 1; a.lost.B += a.units[to].length; a.units[to] = []; a.ctrl[to] = 'A'; a.units[to].push(u); } // aircraft caught on the ground are lost
       moved.push(u.id);
     }
@@ -174,6 +197,7 @@
       if (outs.length) for (const u of ground(b.def)) if (mobile(u) && rng() < AF_BACK) { a.units[b.target].splice(a.units[b.target].indexOf(u), 1); a.units[outs[0]].push(u); fled++; }
       b.def = b.def.filter((u) => a.units[b.target].includes(u)); b.fled = (b.fled || 0) + fled; }
     if (!ground(b.def).length || !ground(b.att).length) { b.over = true; b.result = ground(b.att).length ? 'won' : 'lost'; }
+    else if (b.fort && b.round >= FORT_ROUNDS) { b.over = true; b.result = 'retreat'; b.spent = true; } // an assault on a fortress that has not broken in is called off
     return { aR, dR, aHits, dHits, fled };
   }
   function afEndBattle(s, b, retreat) {
@@ -214,6 +238,7 @@
     for (const n in a.units) for (const u of a.units[n]) if (TYPES[u.type].side === 'B') { u.mp = TYPES[u.type].m; delete u.used; delete u.acted; }
     if (a.ctrl.Alexandria === 'B') { let got = 0; for (const [type, k] of AF_ARRIVE.B[s.turn] || []) for (let i = 0; i < k; i++) { a.units.Alexandria.push(mkUnit(s, type)); got++; } if (got) log.push({ k: 'sov', text: got + ' fresh British division' + (got > 1 ? 's reach' : ' reaches') + ' Alexandria.' }); }
     { const sup = afSupplied(a, DA, 'B'); let done = false; for (const n in a.units) { if (done || !sup.has(n)) continue; const u = a.units[n].find((x) => TYPES[x.type].side === 'B' && !TYPES[x.type].air && x.steps < TYPES[x.type].steps); if (u) { u.steps++; done = true; } } }
+    for (const n in a.units) if (a.ctrl[n] === 'B' && F(n).includes('fort') && F(n).includes('port')) { const u = a.units[n].find((x) => TYPES[x.type].side === 'B' && !TYPES[x.type].air && x.steps < TYPES[x.type].steps); if (u) { u.steps++; log.push({ k: 'sov', text: 'Destroyers run replacements into ' + n + ' by night.' }); } }
     const dAlex = bfs(DA, 'Alexandria'), str = (n, side, mode) => afGround(a, n, side).reduce((x, u) => x + afVal(u, mode, { desert: F(n).includes('desert'), fort: mode === 'd' && F(n).includes('fort') }), 0);
     const front = () => Object.keys(a.ctrl).filter((n) => a.ctrl[n] === 'B' && nbrs(DA, n).some((x) => a.ctrl[x] === 'A'));
     // give ground rather than be destroyed: never from a fortress, an objective or the Alamein line
@@ -254,15 +279,22 @@
         if (up) log.push({ k: 'sov', text: up + ' British division' + (up > 1 ? 's move' : ' moves') + ' up towards ' + goal + '.' }); } }
     giveUp('B');
     { const sup = afSupplied(a, DA, 'A'); for (const n in a.units) if (a.ctrl[n] === 'A') for (const u of a.units[n]) if (TYPES[u.type].side === 'A') { if (sup.has(n)) { delete u.oos; delete u.cutT; } else u.oos = true; } }
+    afNorm(s); if (a.malta >= 0) { const was = a.malta; if (a.sicily.length) a.malta = Math.max(0, a.malta - a.sicily.length); else a.malta = Math.min(3, a.malta + 1);
+      if (a.malta !== was) log.push({ k: a.malta < was ? 'good' : 'bad', text: a.malta < was ? 'Your aircraft in Sicily pound Malta: it is now ' + MALTA_WORD[a.malta] + '.' : 'Left alone, Malta recovers: it is now ' + MALTA_WORD[a.malta] + '.' }); }
     if (!log.length) log.push({ k: 'info', text: 'The desert front is quiet.' });
     return log;
   }
   function afNewTurn(s, DA) {
-    const a = s.af, out = [];
+    const a = afNorm(s), out = [];
     for (const n in a.units) for (const u of a.units[n]) { u.mp = TYPES[u.type].m; delete u.exploit; delete u.used; delete u.from; delete u.acted; }
+    for (const u of a.sicily) u.mp = 1;
     a.battles = {}; a.phase = 'move1';
-    if (a.ctrl.Tripoli === 'A') for (const [type, k] of AF_ARRIVE.A[s.turn] || []) { for (let i = 0; i < k; i++) a.units.Tripoli.push(mkUnit(s, type)); out.push(k + ' ' + TYPES[type].n.toLowerCase() + ' at Tripoli'); }
-    { const sup = afSupplied(a, DA, 'A'), nat = s.turn % 2 ? 'I' : 'G'; let done = false; for (const n in a.units) { if (done || !sup.has(n)) continue; const u = a.units[n].find((x) => TYPES[x.type].side === 'A' && TYPES[x.type].nat === nat && !TYPES[x.type].air && x.steps < TYPES[x.type].steps); if (u) { u.steps++; done = true; out.push('a damaged piece in Africa brought back to strength'); } } }
+    if (a.ctrl[a.port] !== 'A') a.port = afPorts(s)[0] || a.port;
+    const c = afConvoy(s, DA); a.last = c;
+    if (c.held) { a.sup = Math.min(SUP_MAX, Math.round((a.sup + c.front) * 10) / 10); out.push('convoy to ' + c.port + ': ' + c.sent + ' sent, ' + Math.round(c.landed * 10) / 10 + ' landed, ' + c.front + ' reach the front'); }
+    else out.push('no port in Africa: nothing can be landed');
+    if (a.ctrl.Tripoli === 'A') for (const [type, k] of AF_ARRIVE.A[s.turn] || []) { if (type === 'I_inf' && s.turn === 31 && a.herk === 'lost') continue; for (let i = 0; i < k; i++) a.units.Tripoli.push(mkUnit(s, type)); out.push(k + ' ' + TYPES[type].n.toLowerCase() + ' at Tripoli'); }
+    { const sup = afSupplied(a, DA, 'A'), nat = s.turn % 2 ? 'I' : 'G'; let done = false; if (a.sup >= 1) for (const n in a.units) { if (done || !sup.has(n)) continue; const u = a.units[n].find((x) => TYPES[x.type].side === 'A' && TYPES[x.type].nat === nat && !TYPES[x.type].air && x.steps < TYPES[x.type].steps); if (u) { u.steps++; a.sup -= 1; done = true; out.push('a damaged piece in Africa brought back to strength'); } } }
     return out;
   }
   function mkUnit(s, type, frozen) {
@@ -1117,6 +1149,6 @@
     t.pow.seen = s.lost.surr; if (t.pow.seen > 0) s.surr = Math.max(0.35, (s.surr || SURRENDER) - 0.03);
     schedTurn(s, D, report);
   }
-  const api = { afInit, AF_SETUP, afSupplied, afVal, afBlocked, afMovable, afMove, afAir, afStartBattle, afRound, afEndBattle, afNextPhase, afPending, afObjectives, afReply, afNewTurn, AF_ARRIVE, mobile, mkUnit, SEA_FORT, encircled, BRK, shockChance, giveUpShare, setScript: (x) => { SCRIPT = x; }, weather, frontDist, upcoming, SCHED_ON, census, railDests, railMove, railCost, canRail, RAIL_PZ, CUT_TRAINS, cutsOn, RAIL_COST, railheads, freshInf, detrain, SIMPLE, forageTurns, passShut, OIL, DEPOT_CAP, WELLS, depotOf, fuelAt, fuelParts, fuelPlan, sovDry, wellsLocal, WELL_HOME, FOG, sight, intel, reconAt, setRecon, reconOK, RECON_R, sovTotal, TYPES, ORDER, FIN_OK, newGame, nbrs, sideOf, ground, enemyUnits, val, blocked, movable, move, snapshot, restore, airInRange, startBattle, rollRound, endBattle, nextPhase, supplied, pockets, sovietPhase, newTurn, dateOf, objectives, victory, partisanChance, weather, frontDist, supplyInfo, migrate, forecast, lootState, lootLeft, linePlan, defaultAlloc, supplyStatus, setAlloc, setPriority, signOff, LINES, ZONE, HOME, STOCK_CAP, STOCK_RATE, poolNow, fuelIncome, meetingDue, openMeeting, closeMeeting, fuelCost, FUEL_IN, WEAR_MAX, setRng: (f) => (rng = f) };
+  const api = { afInit, AF_SETUP, afSupplied, afVal, afBlocked, afMovable, afMove, afAir, afStartBattle, afRound, afEndBattle, afNextPhase, afPending, afObjectives, afReply, afNewTurn, AF_ARRIVE, mobile, afNorm, afConvoy, afPorts, afSetPort, afSicily, afHerkChance, afHerkules, PORT_CAP, MALTA_SINK, MALTA_WORD, FORT_ROUNDS, mkUnit, SEA_FORT, encircled, BRK, shockChance, giveUpShare, setScript: (x) => { SCRIPT = x; }, weather, frontDist, upcoming, SCHED_ON, census, railDests, railMove, railCost, canRail, RAIL_PZ, CUT_TRAINS, cutsOn, RAIL_COST, railheads, freshInf, detrain, SIMPLE, forageTurns, passShut, OIL, DEPOT_CAP, WELLS, depotOf, fuelAt, fuelParts, fuelPlan, sovDry, wellsLocal, WELL_HOME, FOG, sight, intel, reconAt, setRecon, reconOK, RECON_R, sovTotal, TYPES, ORDER, FIN_OK, newGame, nbrs, sideOf, ground, enemyUnits, val, blocked, movable, move, snapshot, restore, airInRange, startBattle, rollRound, endBattle, nextPhase, supplied, pockets, sovietPhase, newTurn, dateOf, objectives, victory, partisanChance, weather, frontDist, supplyInfo, migrate, forecast, lootState, lootLeft, linePlan, defaultAlloc, supplyStatus, setAlloc, setPriority, signOff, LINES, ZONE, HOME, STOCK_CAP, STOCK_RATE, poolNow, fuelIncome, meetingDue, openMeeting, closeMeeting, fuelCost, FUEL_IN, WEAR_MAX, setRng: (f) => (rng = f) };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Game = api;
 })(typeof window !== 'undefined' ? window : globalThis);
